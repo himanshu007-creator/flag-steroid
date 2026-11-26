@@ -27,7 +27,7 @@ while True:
     cycle += 1
     for i in range(N):
         ident = f"user-{i:03d}"
-        traits = {"plan": "pro" if i % 3 == 0 else "free", "country": random.choice(["IN", "US", "DE"])}
+        traits = {"plan": "pro" if i % 3 == 0 else "free", "country": ["IN", "US", "DE"][i % 3]}  # deterministic, so only the plan flip shows up as evidence
         if i == 0:
             ident, traits["plan"] = "ana", ("pro" if cycle % 2 == 0 else "free")  # the trait flip the timeline explains
         if MODE == "broken" and i % 11 == 0:
