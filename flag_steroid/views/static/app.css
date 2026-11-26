@@ -22,3 +22,6 @@ table.list{width:100%;border-collapse:collapse}table.list th{text-align:left;col
 .st{font-weight:700;font-size:12px;padding:1px 8px;border-radius:10px;background:#0b0e13}.st.PASS{color:var(--ok)}.st.WARN{color:var(--warn)}.st.FAIL{color:var(--fail)}.st.SKIP{color:var(--muted)}
 .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:10px}.check.FAIL{border-color:var(--fail)}.check.WARN{border-color:var(--warn)}.check p{margin:6px 0}.fix{color:var(--warn)}
 input[type=range]{flex:1;min-width:200px}
+
+.k{margin-left:12px}dialog#k{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;width:640px;max-width:92vw;padding:12px}dialog::backdrop{background:rgba(0,0,0,.6)}#kq{width:100%;font-size:16px;margin-bottom:8px}.kitem{display:block;padding:6px 8px;border-radius:6px;color:var(--fg)}.kitem:hover{background:#0b0e13;text-decoration:none}.kitem .muted{display:inline-block;width:80px}
+.twin pre{margin:6px 0}.ai{border-left:3px solid var(--acc);padding:6px 10px;margin-top:6px;background:#0b0e13;border-radius:0 6px 6px 0}

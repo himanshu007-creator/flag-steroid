@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block title %}Settings · flag-steroid{% endblock %}{% block body %}
+<h1>Settings</h1>
+<section class="cols"><div class="card"><h2>AI (bring your own key)</h2>
+<p class="muted small">The key stays in this browser tab (sessionStorage) and is sent per request as a header. flag-steroid never stores or logs it. Without a key every AI control shows its deterministic twin.</p>
+<form onsubmit="return false" class="bar" style="flex-direction:column;align-items:stretch">
+<label>provider <select id="ai_provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="compatible">OpenAI-compatible (Ollama, OpenRouter, vLLM)</option></select></label>
+<label>model <input id="ai_model" placeholder="default: claude-haiku-5-5 / gpt-6-luna / llama3.1"></label>
+<label>base URL <input id="ai_base" placeholder="only for compatible, e.g. http://host.docker.internal:11434/v1"></label>
+<label>key <input id="ai_key" type="password" placeholder="sk-…"></label>
+<div class="bar"><button onclick="saveAI()">save in this tab</button><button onclick="validateAI()">validate</button><button onclick="clearAI()">forget</button><span id="ai_status" class="muted"></span></div></form></div>
+<div class="card"><h2>Instance</h2><table class="list">{% for k, v in info.items() %}<tr><td class="muted">{{ k }}</td><td><code>{{ v }}</code></td></tr>{% endfor %}</table></div></section>
+<script>
+function loadAI(){for(const k of ['provider','model','base','key']){document.getElementById('ai_'+k).value=sessionStorage.getItem('ai_'+k)||''}}
+function saveAI(){for(const k of ['provider','model','base','key']){sessionStorage.setItem('ai_'+k,document.getElementById('ai_'+k).value)};document.getElementById('ai_status').textContent='saved in this tab'}
+function clearAI(){for(const k of ['provider','model','base','key'])sessionStorage.removeItem('ai_'+k);loadAI();document.getElementById('ai_status').textContent='forgotten'}
+async function validateAI(){saveAI();const r=await fetch('/ai/validate-key',{method:'POST',headers:aiHeaders()});const d=await r.json();document.getElementById('ai_status').textContent=d.ok?('✓ '+d.model+' replied "'+d.reply+'"'):('✗ '+d.error)}
+loadAI();
+</script>{% endblock %}

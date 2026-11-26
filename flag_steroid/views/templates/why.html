@@ -10,6 +10,7 @@
 <ul class="small">{% for x in c.config_changes %}<li>{{ x.changed_at|dt }}Z {{ x.event_type }} <code>{{ x.old }}</code> → <code>{{ x.new }}</code>{% if x.segment %} (segment {{ x.segment }}){% endif %} by {{ x.changed_by }}</li>{% endfor %}</ul>
 <p class="muted small">{{ c.observed_identities }} observed remote-eval identities in {{ c.days }} d · local evaluation and /flags/ calls are invisible to the webhook</p>
 </div><div>
+<h3>Explain</h3><button hx-get="/ai/explain/why?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}" hx-target="#xw" hx-swap="innerHTML">explain this</button><div id="xw"></div>
 <h3>Share</h3><button onclick="navigator.clipboard.writeText(document.getElementById('t').textContent);this.textContent='copied'">copy for Slack</button>
 <a class="btn" href="?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}&format=json">JSON</a> <a class="btn" href="?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}&format=text">text</a>
 <pre id="t">{{ text }}</pre></div></section>{% endblock %}

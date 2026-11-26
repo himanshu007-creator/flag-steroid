@@ -184,6 +184,49 @@ def notify_remove() -> None:
 
 
 @app.command()
+def explain(target: str = typer.Argument(..., help="check name (with --experiment) or an identity (with --feature)"),
+            experiment: str | None = typer.Option(None), feature: str | None = typer.Option(None), env: int = typer.Option(0)) -> None:
+    """Deterministic explanation always; AI narration on top when STEROID_AI_KEY (+ STEROID_AI_PROVIDER/MODEL) is set."""
+    import httpx
+
+    from . import db
+    from .ai.provider import AIConfig, complete
+    from .ai.routes import run_tool
+    from .insights import why as w
+
+    async def go():
+        await db.apply_schema()
+        e = env or ((await db.fetch_one("select min(id) as id from fs_environment")) or {}).get("id") or 1
+        if experiment:
+            data = await run_tool("check_experiment", {"experiment": experiment}, e)
+            c = next((x for x in data["checks"] if x["name"] == target), None)
+            if not c:
+                return f"no check named {target}; have: {[x['name'] for x in data['checks']]}", None
+            twin = f"{c['status']} · {c['why']}" + (f"\nfix: {c['fix_hint']}" if c.get("fix_hint") else "")
+            prompt, payload = f"Explain check {target} for experiment {data['experiment']['name']} in three lines: why, who is affected, what to do first.", {"check": c, "experiment": data["experiment"], "numbers": data["steroid_numbers"]}
+        else:
+            if not feature:
+                return "pass --feature with an identity, or --experiment with a check name", None
+            card = await w.card(e, target, feature)
+            if not card:
+                return "no evaluation seen for that identity/flag", None
+            twin, prompt, payload = w.card_text(card), f"In three lines: why does {target} get {feature}={card['value']}, what changed it last, trait or config?", card
+        cfg = AIConfig.from_headers({})
+        if not cfg:
+            return twin, "(set STEROID_AI_KEY for an AI narration; this is the deterministic twin)"
+        try:
+            text, usage = await complete(cfg, prompt + "\n\nDATA:\n" + json.dumps(payload, default=str)[:12000])
+            return twin, f"AI ({usage.get('model')}, {usage.get('input')} in / {usage.get('output')} out): {text}"
+        except httpx.HTTPError as ex:
+            return twin, f"(AI unavailable: {type(ex).__name__})"
+
+    twin, ai = asyncio.run(go())
+    con.print(twin)
+    if ai:
+        con.print(f"[yellow]{ai}[/]")
+
+
+@app.command()
 def sync() -> None:
     """One config sync from the Flagsmith Management API."""
     from . import db

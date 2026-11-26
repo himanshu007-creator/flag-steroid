@@ -3,6 +3,7 @@
 <p class="muted">#{{ r.experiment.id }} · {{ r.experiment.status }} · feature <code>{{ r.experiment.feature }}</code> · metric events {{ r.experiment.metric_events|join(', ') }} · started {{ r.experiment.started_at }} · checked {{ r.ran_at }} · <a href="/experiments/{{ r.experiment.id }}/report.json">JSON</a> · <code>steroid check {{ r.experiment.id }}</code></p>
 <section class="checks">{% for c in r.checks %}<article class="card check {{ c.status }}"><div class="row"><b>{{ loop.index }}. {{ c.name }}</b><span class="st {{ c.status }}">{{ c.status }}</span></div>
 <p>{{ c.why }}</p>{% if c.fix_hint %}<p class="fix">fix: {{ c.fix_hint }}</p>{% endif %}
+<button class="small" hx-get="/ai/explain/check?exp={{ r.experiment.id }}&check={{ c.name }}" hx-target="#x-{{ c.name }}" hx-swap="innerHTML">explain</button><div id="x-{{ c.name }}"></div>
 <details><summary class="muted small">evidence</summary><pre class="small">{{ c.evidence|tojson(indent=1) }}</pre></details></article>{% endfor %}</section>
 <h2>Reconciliation <span class="muted small">same table, same window, same quarantine rule</span></h2>
 <table class="list"><tr><th>variant</th><th>flag-steroid identities</th><th>flag-steroid conversions</th><th>Flagsmith identities</th><th>Flagsmith conversions</th></tr>

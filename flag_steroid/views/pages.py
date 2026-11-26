@@ -99,3 +99,16 @@ async def doctor_page(request: Request, format: str = ""):
     if format == "json":
         return JSONResponse([asdict(r) for r in rows])
     return render(request, "doctor.html", envs=await _envs(), rows=rows, page="doctor")
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def settings_page(request: Request) -> HTMLResponse:
+    from ..config import settings as cfg
+    from ..ingest import writer
+
+    s = cfg()
+    meta = {r["key"]: r["value"] for r in await db.fetch_all("select key, value from steroid_meta")}
+    info = {"flagsmith api": s.flagsmith_api_url, "steroid public url": s.steroid_public_url, "auth": "master api key" if s.flagsmith_master_api_key else ("demo token" if s.credentials().get("token") else "none"),
+            "flagsmith db": "configured" if s.flagsmith_database_url else "not set", "slack target": "set" if (meta.get("slack_webhook_url") or __import__("os").environ.get("STEROID_SLACK_WEBHOOK_URL")) else "none",
+            "last sync": meta.get("last_sync", "never"), "ingest queue": writer.queue.qsize(), "identity retention days": s.steroid_identity_retention_days}
+    return render(request, "settings.html", envs=await _envs(), info=info, page="settings")
