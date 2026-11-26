@@ -48,6 +48,29 @@ def doctor(as_json: bool = typer.Option(False, "--json")) -> None:
 
 
 @app.command()
+def check(experiment: str = typer.Argument(..., help="experiment id or name"), as_json: bool = typer.Option(False, "--json"),
+          strict: bool = typer.Option(False, help="exit 2 on WARN")) -> None:
+    """Run the 8 checks on one experiment. Exit 0 PASS, 1 FAIL, 2 WARN with --strict. `--json` is the CI story."""
+    from .checks import runner
+
+    report = asyncio.run(runner.run(experiment))
+    if as_json:
+        print(json.dumps(report, default=str))
+    else:
+        x = report["experiment"]
+        t = Table(title=f"steroid check · {x['name']} (#{x['id']}, {x['status']}) · feature {x['feature']}")
+        t.add_column("#"); t.add_column("check"); t.add_column("status"); t.add_column("why"); t.add_column("fix")
+        for i, r in enumerate(report["checks"], 1):
+            t.add_row(str(i), r["name"], f"[{COLOR[r['status']]}]{r['status']}[/]", r["why"], r["fix_hint"])
+        con.print(t)
+        if report["steroid_numbers"]:
+            con.print("reconciliation (identities / conversions):", {k: f"{v['n']} / {v['sum']}" for k, v in report["steroid_numbers"]["variants"].items()},
+                      f"excluded {report['steroid_numbers']['excluded_identities']}", "· Flagsmith:", report["flagsmith_numbers"] or "not synced yet")
+    code = 1 if report["status"] == "FAIL" else 2 if strict and report["status"] == "WARN" else 0
+    raise typer.Exit(code)
+
+
+@app.command()
 def sync() -> None:
     """One config sync from the Flagsmith Management API."""
     from . import db

@@ -59,11 +59,15 @@ async def sync_once(api: Flagsmith | None = None) -> dict[str, int]:
                         log.info("experiments unavailable for env %s: %s", e["name"], ex.response.status_code)
                         continue
                     for x in exps:
+                        feat = x.get("feature")
+                        feat_id = feat.get("id") if isinstance(feat, dict) else feat
+                        if "experiment_rollout" not in x:  # list serializer omits the rollout; the detail has it
+                            x = await api.get(f"/environments/{e['api_key']}/experiments/{x['id']}/")
                         await db.execute("insert into fs_experiment (id, environment_id, feature_id, name, status, started_at, ended_at, rollout, metrics, synced_at) values "
                                          "(:id,:env,:feature,:name,:status,cast(:started as timestamptz),cast(:ended as timestamptz),cast(:rollout as jsonb),cast(:metrics as jsonb),:now) "
                                          "on conflict (id) do update set status=excluded.status, started_at=excluded.started_at, ended_at=excluded.ended_at, "
                                          "rollout=excluded.rollout, metrics=excluded.metrics, name=excluded.name, synced_at=excluded.synced_at",
-                                         id=x["id"], env=e["id"], feature=x.get("feature"), name=x.get("name"), status=x.get("status"), started=x.get("started_at"),
+                                         id=x["id"], env=e["id"], feature=feat_id, name=x.get("name"), status=x.get("status"), started=x.get("started_at"),
                                          ended=x.get("ended_at"), rollout=json.dumps(x.get("experiment_rollout")), metrics=json.dumps(x.get("metrics")), now=now)
                         counts["experiments"] += 1
                     for m in mets:
