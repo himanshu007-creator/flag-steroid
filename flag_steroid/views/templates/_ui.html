@@ -1,0 +1,14 @@
+{% macro page_head(section, question, vs) -%}
+<div class="page-head"><div class="eyebrow">flag-steroid · {{ section }}</div><h1>{{ question }}</h1>{% if vs %}<p class="vs"><b>Stock Flagsmith:</b> {{ vs }}</p>{% endif %}</div>
+{%- endmacro %}
+{% macro stat(value, label, hint='') -%}
+<div class="card stat"><div class="v">{{ value }}</div><div class="l">{{ label }}</div>{% if hint %}<div class="h">{{ hint }}</div>{% endif %}</div>
+{%- endmacro %}
+{% macro pill(status) -%}<span class="pill {{ status }}">{{ status }}</span>{%- endmacro %}
+{% macro cause(c) -%}<span class="cause {{ c }}"><span class="dot {{ c }}"></span>likely {{ c }}</span>{%- endmacro %}
+{% macro reason(l) -%}<span class="reason" title="{{ l.reason }}"><span class="dot {{ l.rung }}"></span>{{ l.label }}{% if not l.from_flagsmith %} <span class="dim">·derived</span>{% endif %}</span>{%- endmacro %}
+{% macro flagchip(f) -%}<span class="chip {{ 'off' if not f.enabled }}" title="{{ f.reason or 'reason derived' }}">{{ f.feature }} = <b>{{ f.value if f.value is not none else '—' }}</b></span>{%- endmacro %}
+{% macro empty(title, hint, href='', cta='') -%}
+<div class="empty"><b>{{ title }}</b>{{ hint }}{% if href %}<div style="margin-top:12px"><a class="btn" href="{{ href }}">{{ cta }}</a></div>{% endif %}</div>
+{%- endmacro %}
+{% macro callout(kind, text) -%}<div class="callout {{ kind }}">{{ text }}</div>{%- endmacro %}

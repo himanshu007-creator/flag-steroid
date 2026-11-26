@@ -114,4 +114,4 @@ async def guard_page(request: Request) -> HTMLResponse:
     arms = await db.fetch_all("select a.*, e.name as env from guard_arm a join fs_environment e on e.id = a.environment_id order by a.feature")
     feats = await db.fetch_all("select f.name, e.id as env_id, e.name as env from fs_feature f join fs_environment e on e.project_id = f.project_id order by f.name, e.id")
     actions = await db.fetch_all("select * from guard_action order by at desc limit 20")
-    return render(request, "guard.html", envs=await _envs(), arms=arms, feats=feats, actions=actions, token=await token(), public=settings().steroid_public_url, page="guard")
+    return await render(request, "guard.html", envs=await _envs(), arms=arms, feats=feats, actions=actions, token=await token(), public=settings().steroid_public_url, page="guard")

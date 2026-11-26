@@ -1,16 +1,10 @@
-{% extends "base.html" %}{% block title %}why {{ c.identifier }} · {{ c.feature }}{% endblock %}{% block body %}
-<h1><span class="muted">why does</span> {{ c.identifier }} <span class="muted">get</span> <code>{{ c.feature }}</code> = <code class="val">{{ c.value }}</code>?</h1>
-<section class="cols"><div class="card">
-<p class="big why rung-{{ c.ladder.rung }}">{{ c.ladder.label }}</p>
-<p class="muted">{{ 'Flagsmith reason' if c.ladder.from_flagsmith else 'derived from the payload (older Flagsmith sends no reason)' }}: <code>{{ c.ladder.reason }}</code></p>
-<p>evaluated {{ c.evaluated_at|dt }}Z in <b>{{ c.environment }}</b> · traits <code>{{ c.traits or '{}' }}</code> · segments {{ c.segments|join(', ') or 'none' }}</p>
-<h3>Value history ({{ c.days }} d)</h3>{% if not c.history %}<p class="muted">unchanged</p>{% endif %}
-<ol class="timeline">{% for h in c.history %}<li class="cause-{{ h.cause }}"><time>{{ h.changed_at|dt }}Z</time> <code>{{ h.old_value }}</code> → <code>{{ h.new_value }}</code> <span class="pill">likely {{ h.cause }}</span><div class="small">{{ h.evidence }}</div></li>{% endfor %}</ol>
-<h3>Config changes on this flag</h3>{% if not c.config_changes %}<p class="muted">none received</p>{% endif %}
-<ul class="small">{% for x in c.config_changes %}<li>{{ x.changed_at|dt }}Z {{ x.event_type }} <code>{{ x.old }}</code> → <code>{{ x.new }}</code>{% if x.segment %} (segment {{ x.segment }}){% endif %} by {{ x.changed_by }}</li>{% endfor %}</ul>
-<p class="muted small">{{ c.observed_identities }} observed remote-eval identities in {{ c.days }} d · local evaluation and /flags/ calls are invisible to the webhook</p>
-</div><div>
-<h3>Explain</h3><button hx-get="/ai/explain/why?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}" hx-target="#xw" hx-swap="innerHTML">explain this</button><div id="xw"></div>
-<h3>Share</h3><button onclick="navigator.clipboard.writeText(document.getElementById('t').textContent);this.textContent='copied'">copy for Slack</button>
-<a class="btn" href="?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}&format=json">JSON</a> <a class="btn" href="?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}&format=text">text</a>
-<pre id="t">{{ text }}</pre></div></section>{% endblock %}
+{% extends "base.html" %}{% from "_ui.html" import page_head, cause, reason %}{% block title %}why {{ c.identifier }} · {{ c.feature }}{% endblock %}{% block body %}
+{{ page_head('why card', 'Why does ' ~ c.identifier ~ ' get ' ~ c.feature ~ ' = ' ~ c.value ~ '?', 'you would open the identity, the segment rules and the audit log in three tabs.') }}
+<div class="cols"><div class="card poster"><div class="row between wrap"><div><div class="xs dim">{{ c.feature }} · {{ c.environment }}</div><div class="value">{{ c.value }}</div></div><div class="right">{{ reason(c.ladder) }}<div class="xs dim" style="margin-top:4px">{{ 'Flagsmith reason' if c.ladder.from_flagsmith else 'derived from the payload' }}: <code>{{ c.ladder.reason }}</code></div></div></div>
+<div class="facts" style="margin-top:16px"><div><b>evaluated</b>{{ c.evaluated_at|dt }}Z</div><div><b>traits</b>{% for k, v in c.traits.items() %}<code>{{ k }}={{ v }}</code> {% else %}<span class="dim">none</span>{% endfor %}</div><div><b>segments</b>{{ c.segments|join(', ') or 'none' }}</div></div>
+<h3 style="margin-top:18px">Value history · {{ c.days }} d</h3>{% if not c.history %}<p class="muted small">unchanged</p>{% else %}<ul class="tl" style="margin-top:10px">{% for h in c.history %}<li class="{{ h.cause }}"><time>{{ h.changed_at|dt }}Z</time><code>{{ h.old_value }}</code><span class="arrow">→</span><code>{{ h.new_value }}</code> {{ cause(h.cause) }}<div class="ev">{{ h.evidence }}</div></li>{% endfor %}</ul>{% endif %}
+<h3 style="margin-top:14px">Config changes on this flag</h3>{% if not c.config_changes %}<p class="muted small">none received</p>{% else %}<table class="t">{% for x in c.config_changes %}<tr><td class="mono dim">{{ x.changed_at|dt }}Z</td><td><code>{{ x.old }}</code><span class="arrow">→</span><code>{{ x.new }}</code>{% if x.segment %} <span class="pill">segment {{ x.segment }}</span>{% endif %}</td><td class="muted">{{ x.changed_by }}</td></tr>{% endfor %}</table>{% endif %}</div>
+<div><div class="card"><h3>Share</h3><div class="row wrap" style="margin-top:10px"><button class="primary" onclick="copy('t',this)">copy for Slack</button><a class="btn" href="?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}&format=json">JSON</a><a class="btn" href="?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}&format=text">text</a><a class="btn" href="{{ fs_link }}">open in Flagsmith</a></div>
+<details style="margin-top:10px"><summary>plain text</summary><pre id="t" class="code">{{ text }}</pre></details></div>
+<div class="card"><h3>Explain</h3><p class="muted small" style="margin:8px 0">Deterministic explanation from the same data; with an AI key in <a href="/settings">Settings</a> a three-line narration is added.</p><button hx-get="/ai/explain/why?env={{ env }}&identifier={{ c.identifier }}&feature={{ c.feature }}" hx-target="#xw" hx-swap="innerHTML">explain this</button><div id="xw"></div></div></div></div>
+{% endblock %}

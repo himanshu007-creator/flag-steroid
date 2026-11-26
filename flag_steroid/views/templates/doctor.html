@@ -1,4 +1,6 @@
-{% extends "base.html" %}{% block title %}Doctor · flag-steroid{% endblock %}{% block body %}
-<h1>steroid doctor</h1><p class="muted">Is this self-hosted Flagsmith actually delivering webhooks, audit logs and experiment events? Same rows as the CLI.</p>
-<table class="list"><tr><th>check</th><th>status</th><th>detail</th><th>fix</th></tr>
-{% for r in rows %}<tr><td>{{ r.name }}</td><td><span class="st {{ r.status }}">{{ r.status }}</span></td><td>{{ r.detail }}</td><td class="fix">{{ r.fix }}</td></tr>{% endfor %}</table>{% endblock %}
+{% extends "base.html" %}{% from "_ui.html" import page_head, pill %}{% block title %}flag-steroid · Doctor{% endblock %}{% block body %}
+{{ page_head('doctor', 'Is my self-hosted Flagsmith actually wired?', 'webhooks not firing, audit logs not written, events not landing are the standard self-host failures, and nothing tells you.') }}
+{% set fails = rows|selectattr('status','equalto','FAIL')|list %}{% set warns = rows|selectattr('status','equalto','WARN')|list %}
+<div class="banner {{ 'FAIL' if fails else 'WARN' if warns else 'PASS' }}">{{ pill('FAIL' if fails else 'WARN' if warns else 'PASS') }}<span class="big">{% if fails %}{{ fails|length }} thing(s) to fix{% elif warns %}wired, {{ warns|length }} warning(s){% else %}everything flows{% endif %}</span><span class="muted">{{ rows|length }} checks · same rows as <code>steroid doctor</code></span></div>
+<div class="rows check-list" style="margin-top:14px">{% for r in rows %}<div class="lrow"><span class="{{ 'glyph-ok' if r.status=='PASS' else 'glyph-warn' if r.status=='WARN' else 'glyph-fail' }}">{{ '✓' if r.status=='PASS' else '!' if r.status=='WARN' else '✗' }}</span><b>{{ r.name }}</b><span class="muted">{{ r.detail }}{% if r.fix %}<div class="callout {{ 'fail' if r.status=='FAIL' else 'warn' }} small" style="margin-top:6px">{{ r.fix }}</div>{% endif %}</span>{{ pill(r.status) }}</div>{% endfor %}</div>
+{% endblock %}
