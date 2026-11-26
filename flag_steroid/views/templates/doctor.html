@@ -1,0 +1,4 @@
+{% extends "base.html" %}{% block title %}Doctor · flag-steroid{% endblock %}{% block body %}
+<h1>steroid doctor</h1><p class="muted">Is this self-hosted Flagsmith actually delivering webhooks, audit logs and experiment events? Same rows as the CLI.</p>
+<table class="list"><tr><th>check</th><th>status</th><th>detail</th><th>fix</th></tr>
+{% for r in rows %}<tr><td>{{ r.name }}</td><td><span class="st {{ r.status }}">{{ r.status }}</span></td><td>{{ r.detail }}</td><td class="fix">{{ r.fix }}</td></tr>{% endfor %}</table>{% endblock %}

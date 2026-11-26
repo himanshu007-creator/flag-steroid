@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% block title %}{{ identifier }} · flag-steroid{% endblock %}{% block body %}
+<h1><span class="muted">identity</span> {{ identifier }}</h1>
+{% if not events %}<p class="empty">No evaluations seen for this identity in environment {{ env }}.</p>{% else %}
+<section class="cols"><div>
+<h2>Time travel <span class="muted small">{{ events|length }} evaluations</span></h2>
+<form method="get" class="bar"><input type="hidden" name="env" value="{{ env }}">
+<input type="range" min="0" max="{{ events|length - 1 }}" value="{{ (events|selectattr('received_at','le',state.received_at)|list|length - 1) if state else 0 }}" list="ticks"
+ oninput="document.getElementById('at').value=this.labels" onchange="location='?env={{ env }}&at='+encodeURIComponent(this.list.options[this.value].dataset.at)">
+<datalist id="ticks">{% for e in events %}<option value="{{ loop.index0 }}" data-at="{{ e.received_at.isoformat() }}">{{ e.received_at|ts }}</option>{% endfor %}</datalist>
+<span class="muted">as of <b>{{ state.received_at|dt }}Z</b>{% if at %} · <a href="?env={{ env }}">latest</a>{% endif %}</span></form>
+{% set ev = state %}{% include "_card.html" %}
+</div><div>
+<h2>Value changes <span class="muted small">cause is the observed evidence; temporal attribution is labelled <em>likely</em></span></h2>
+{% if not changes %}<p class="empty">No value changed for this identity yet.</p>{% endif %}
+<ol class="timeline">{% for c in changes %}<li class="cause-{{ c.cause }}"><time>{{ c.changed_at|dt }}Z</time>
+<b>{{ c.feature }}</b> <code>{{ c.old_value }}</code> → <code>{{ c.new_value }}</code> <span class="pill">likely {{ c.cause }}</span>
+<div class="small">{{ c.evidence }}</div>
+<a class="small" href="/why?env={{ env }}&identifier={{ identifier }}&feature={{ c.feature }}">why card →</a></li>{% endfor %}</ol>
+</div></section>{% endif %}{% endblock %}

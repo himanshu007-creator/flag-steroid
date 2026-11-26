@@ -1,0 +1,8 @@
+{% set traits = loads(ev.traits) %}{% set segs = loads(ev.segments) %}
+<article class="card"><div class="row"><a class="ident" href="/identity/{{ ev.identity }}?env={{ ev.environment_id or env }}">{{ ev.identity }}</a>
+<span class="muted">{{ ev.received_at|ts }}Z</span></div>
+<table class="flags">{% for f in loads(ev.flags) %}{% set l = ladder(f, segs) %}
+<tr><td class="fname"><a href="/why?env={{ ev.environment_id or env }}&identifier={{ ev.identity }}&feature={{ f.feature }}">{{ f.feature }}</a></td>
+<td><code class="val {{ 'off' if not f.enabled }}">{{ f.value if f.value is not none else '—' }}</code></td>
+<td class="why rung-{{ l.rung }}" title="{{ l.reason }}">{{ l.label }}{% if not l.from_flagsmith %} <small>derived</small>{% endif %}</td></tr>{% endfor %}</table>
+<div class="muted small">traits {{ traits or '{}' }}{% if segs %} · segments {{ segs|selectattr('member')|map(attribute='name')|join(', ') or 'none' }}{% endif %}</div></article>

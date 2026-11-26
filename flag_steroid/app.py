@@ -6,14 +6,17 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from pathlib import Path
 
 from fastapi import FastAPI, Request
+from fastapi.staticfiles import StaticFiles
 from sse_starlette import EventSourceResponse
 
 from . import db, doctor
 from .ingest import bus, writer
 from .ingest.webhooks import router as ingest_router
 from .sync import poller
+from .views import pages
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
@@ -30,6 +33,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="flag-steroid", lifespan=lifespan)
 app.include_router(ingest_router)
+app.include_router(pages.router)
+app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "views" / "static")), name="static")
 
 
 @app.get("/healthz")
@@ -44,7 +49,8 @@ async def doctor_json() -> list[dict]:
 
 
 @app.get("/stream/identity")
-async def stream_identity(request: Request, env: int = 0) -> EventSourceResponse:
+async def stream_identity(request: Request, env: int = 0, format: str = "json") -> EventSourceResponse:
+    """One SSE stream per page; `format=html` renders the same card partial the Debugger page uses (htmx sse-swap)."""
     q = bus.subscribe(env)
 
     async def gen():
@@ -54,7 +60,11 @@ async def stream_identity(request: Request, env: int = 0) -> EventSourceResponse
                     ev = await asyncio.wait_for(q.get(), timeout=15)
                 except TimeoutError:
                     continue
-                yield {"event": ev["type"], "data": json.dumps(ev)}
+                if format == "html" and ev["type"] == "identity":
+                    ev = {**ev, "environment_id": ev.get("environment_id", env)}
+                    yield {"event": "identity", "data": pages.card_html(ev)}
+                else:
+                    yield {"event": ev["type"], "data": json.dumps(ev)}
         finally:
             bus.unsubscribe(env, q)
 

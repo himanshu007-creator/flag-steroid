@@ -87,7 +87,7 @@ async def write(items: list[Item]) -> None:
             except Exception:
                 log.exception("value_change rebuild failed for %s", ident)
         for r in idents:
-            bus.publish(r["environment_id"], {"type": "identity", "identity": r["identity"], "received_at": r["received_at"].isoformat(),
+            bus.publish(r["environment_id"], {"type": "identity", "identity": r["identity"], "environment_id": r["environment_id"], "received_at": r["received_at"],
                                               "flags": json.loads(r["flags"]), "traits": json.loads(r["traits"]),
                                               "segments": json.loads(r["segments"])})
     if audits:

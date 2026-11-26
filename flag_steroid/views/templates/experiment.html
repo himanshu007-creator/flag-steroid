@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block title %}{{ r.experiment.name }} · flag-steroid{% endblock %}{% block body %}
+<h1>{{ r.experiment.name }} <span class="st {{ r.status }}">{{ r.status }}</span></h1>
+<p class="muted">#{{ r.experiment.id }} · {{ r.experiment.status }} · feature <code>{{ r.experiment.feature }}</code> · metric events {{ r.experiment.metric_events|join(', ') }} · started {{ r.experiment.started_at }} · checked {{ r.ran_at }} · <a href="/experiments/{{ r.experiment.id }}/report.json">JSON</a> · <code>steroid check {{ r.experiment.id }}</code></p>
+<section class="checks">{% for c in r.checks %}<article class="card check {{ c.status }}"><div class="row"><b>{{ loop.index }}. {{ c.name }}</b><span class="st {{ c.status }}">{{ c.status }}</span></div>
+<p>{{ c.why }}</p>{% if c.fix_hint %}<p class="fix">fix: {{ c.fix_hint }}</p>{% endif %}
+<details><summary class="muted small">evidence</summary><pre class="small">{{ c.evidence|tojson(indent=1) }}</pre></details></article>{% endfor %}</section>
+<h2>Reconciliation <span class="muted small">same table, same window, same quarantine rule</span></h2>
+<table class="list"><tr><th>variant</th><th>flag-steroid identities</th><th>flag-steroid conversions</th><th>Flagsmith identities</th><th>Flagsmith conversions</th></tr>
+{% set fs = r.flagsmith_numbers or {'variants': {}} %}{% for v, n in (r.steroid_numbers or {'variants': {}}).variants.items() %}
+<tr><td>{{ v }}</td><td>{{ n.n }}</td><td>{{ n.sum }}</td><td>{{ fs.variants.get(v, {}).get('n', '—') }}</td><td>{{ fs.variants.get(v, {}).get('sum', '—') }}</td></tr>{% endfor %}
+<tr><td class="muted">excluded (cross-variant)</td><td>{{ (r.steroid_numbers or {}).get('excluded_identities', '—') }}</td><td></td><td>{{ fs.get('excluded_identities', '—') }}</td><td></td></tr></table>
+<p class="muted small">Flagsmith column = its last stored results ({{ fs.get('as_of') or 'not refreshed yet' }}); Flagsmith refreshes at most every 5 min. SRM in Flagsmith: {{ fs.get('srm_p_value') if fs.get('srm_p_value') is not none else 'pending for rollouts (null)' }}.</p>
+{% endblock %}

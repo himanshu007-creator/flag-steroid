@@ -71,6 +71,58 @@ def check(experiment: str = typer.Argument(..., help="experiment id or name"), a
 
 
 @app.command()
+def identity(identifier: str, env: int = typer.Option(0, help="environment id (default: first synced)"),
+             at: str | None = typer.Option(None, help="ISO time: state as of then"), as_json: bool = typer.Option(False, "--json")) -> None:
+    """What did this identity get, and why; plus every value flip with its likely cause."""
+    from datetime import datetime
+
+    from . import db
+    from .insights import value_change, why
+
+    async def go():
+        await db.apply_schema()
+        e = env or ((await db.fetch_one("select min(id) as id from fs_environment")) or {}).get("id") or 0
+        evs = await db.fetch_all("select received_at, traits, segments, flags from identity_event where environment_id = :e and identity = :i order by received_at", e=e, i=identifier)
+        at_dt = datetime.fromisoformat(at) if at else None
+        state = next((x for x in reversed(evs) if not at_dt or x["received_at"] <= at_dt), None)
+        return e, state, await value_change.timeline(e, identifier)
+
+    e, state, changes = asyncio.run(go())
+    if as_json:
+        print(json.dumps({"identity": identifier, "environment": e, "state": state, "changes": changes}, default=str)); return
+    if not state:
+        con.print(f"[yellow]no evaluations seen for {identifier} in environment {e}[/]"); raise typer.Exit(1)
+    con.print(f"[bold]{identifier}[/] · env {e} · as of {state['received_at']:%Y-%m-%d %H:%M:%S}Z · traits {state['traits']}")
+    t = Table(show_header=True); t.add_column("flag"); t.add_column("value"); t.add_column("reason")
+    for f in state["flags"]:
+        lad = why.ladder(f, state["segments"])
+        t.add_row(f["feature"], str(f.get("value")), lad["label"] + ("" if lad["from_flagsmith"] else " (derived)"))
+    con.print(t)
+    if changes:
+        t = Table(title="value changes"); t.add_column("at"); t.add_column("flag"); t.add_column("change"); t.add_column("likely cause"); t.add_column("evidence")
+        for c in changes:
+            t.add_row(f"{c['changed_at']:%m-%d %H:%M:%S}Z", c["feature"], f"{c['old_value']} → {c['new_value']}", c["cause"], c["evidence"] or "")
+        con.print(t)
+
+
+@app.command()
+def why(identifier: str = typer.Option(...), feature: str = typer.Option(...), env: int = typer.Option(0), as_json: bool = typer.Option(False, "--json")) -> None:
+    """The shareable why-card as text (paste into Slack) or JSON."""
+    from . import db
+    from .insights import why as w
+
+    async def go():
+        await db.apply_schema()
+        e = env or ((await db.fetch_one("select min(id) as id from fs_environment")) or {}).get("id") or 0
+        return await w.card(e, identifier, feature)
+
+    c = asyncio.run(go())
+    if not c:
+        con.print("[yellow]no evaluation of that flag seen for that identity[/]"); raise typer.Exit(1)
+    print(json.dumps(c, default=str) if as_json else w.card_text(c))
+
+
+@app.command()
 def sync() -> None:
     """One config sync from the Flagsmith Management API."""
     from . import db

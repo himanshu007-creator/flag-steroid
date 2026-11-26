@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block title %}Debugger · flag-steroid{% endblock %}{% block body %}
+<section class="bar"><form method="get"><select name="env" onchange="this.form.submit()">{% for e in envs %}<option value="{{ e.id }}" {{ 'selected' if e.id==env }}>{{ e.name }} · {{ e.api_key }}</option>{% endfor %}</select>
+<input name="q" value="{{ q }}" placeholder="identity contains…"><button>filter</button></form>
+<span class="live" hx-ext="sse" sse-connect="/stream/identity?env={{ env }}&format=html"><span class="dot"></span> live · every identity evaluation, with the reason
+<div id="feed" sse-swap="identity" hx-swap="afterbegin" hx-target="#feed"></div></span></section>
+<section class="feed" id="feed">{% for ev in recent %}{% include "_card.html" %}{% else %}<p class="empty">No identity evaluations yet. Evaluate an identity through an SDK (POST /api/v1/identities/) — flags-only and local-evaluation calls never fire the webhook. Run <code>steroid doctor</code> if nothing appears.</p>{% endfor %}</section>
+{% endblock %}

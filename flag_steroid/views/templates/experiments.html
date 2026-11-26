@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block title %}Experiments · flag-steroid{% endblock %}{% block body %}
+<h1>Experiments</h1>{% if not rows %}<p class="empty">No experiments synced yet (sync runs every 60 s; needs EXPERIMENTATION_ENABLED on Flagsmith).</p>{% endif %}
+<table class="list"><tr><th>#</th><th>name</th><th>feature</th><th>env</th><th>status</th><th>started</th><th>last check</th></tr>
+{% for r in rows %}<tr><td>{{ r.id }}</td><td><a href="/experiments/{{ r.id }}">{{ r.name }}</a></td><td>{{ r.feature }}</td><td>{{ r.env }}</td><td>{{ r.status }}</td><td>{{ r.started_at|dt }}</td>
+<td>{% if r.last_status %}<span class="st {{ r.last_status }}">{{ r.last_status }}</span> <span class="muted small">{{ r.last_run|ts }}</span>{% else %}<span class="muted">never</span>{% endif %}</td></tr>{% endfor %}</table>{% endblock %}
