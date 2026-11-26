@@ -66,3 +66,24 @@ def test_never_5xx(client):
     assert r.status_code == 202  # accepted; the raw row carries the parse error
     assert client.post("/ingest/identity", content=b"", headers={"x-flagsmith-signature": sig(b"")}).status_code == 202
     assert writer.queue.qsize() == 4  # all four persisted, including the bad-signature one
+
+
+FX2 = Path(__file__).parent / "fixtures" / "2.295.2"
+
+
+def test_2295_identity_payload_carries_reason():
+    """Flagsmith 2.295.2 adds `reason` per flag (verified 26 Nov 2026). We keep it verbatim; the why-ladder prefers it."""
+    row = parse.identity_row((FX2 / "identity.json").read_bytes(), NOW, 1)
+    flags = {f["feature"]: f for f in json.loads(row["flags"])}
+    assert flags["checkout_button"]["reason"] == "TARGETING_MATCH; segment=experiment-1-rollout"
+    assert flags["dark_mode"]["reason"] == "STATIC"
+    assert row["in_experiments"] == [1] and json.loads(row["traits"]) == {"plan": "pro"}
+
+
+def test_2295_org_webhook_delivers_both_audit_and_flag_updated():
+    kind, row = parse.org_rows((FX2 / "audit.json").read_bytes(), NOW)
+    assert kind == "audit" and row["related_object_type"] == "FEATURE_STATE" and "checkout_button" in row["log"]
+    kind, row = parse.org_rows((FX2 / "flag_updated.json").read_bytes(), NOW)
+    assert kind == "flag_change" and row["changed_at"] == "2026-11-26T17:32:41.050351Z"
+    assert json.loads(row["previous_state"])["feature_state_value"] == "control"
+    assert json.loads(row["new_state"])["feature_state_value"] == "new_default"

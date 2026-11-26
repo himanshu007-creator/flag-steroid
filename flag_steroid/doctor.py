@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import httpx
 
@@ -43,17 +44,20 @@ async def run() -> list[Row]:
         rows.append(Row("Flagsmith API + auth", "FAIL", str(e)[:200], "set FLAGSMITH_API_URL / FLAGSMITH_MASTER_API_KEY or run `steroid bootstrap --demo`"))
         await api.aclose()
         return rows
-    # 3 task processor (webhooks, audit logs and analytics all go through it)
+    # 3 task processor (webhooks, audit logs and analytics all go through it). /processor/monitoring/ needs an admin
+    # (403 for a normal user token), so fall back to "audit webhooks are arriving", which only the task processor can produce.
+    a = await db.fetch_one("select max(received_at) as t, count(*) as n from audit_event")
     try:
-        async with httpx.AsyncClient(timeout=5) as c:
-            r = await c.get(s.flagsmith_task_processor_url.rstrip("/") + "/processor/monitoring")
-        d = r.json() if r.status_code == 200 else {}
-        waiting = d.get("waiting", "?")
-        rows.append(Row("task processor", "PASS" if r.status_code == 200 else "WARN", f"{r.status_code} · waiting tasks: {waiting}",
-                        "" if r.status_code == 200 else "run `flagsmith run-task-processor` with TASK_RUN_METHOD=TASK_PROCESSOR (" + DOCS + ")"))
+        r = await api.c.get(s.flagsmith_api_url.rstrip("/") + "/processor/monitoring/")
+        if r.status_code == 200 and r.headers.get("content-type", "").startswith("application/json"):
+            rows.append(Row("task processor", "PASS", f"queue waiting: {r.json().get('waiting')}"))
+        elif a and a["t"] and (datetime.now(UTC) - a["t"]).total_seconds() < 86400:
+            rows.append(Row("task processor", "PASS", f"inferred: audit webhook delivered {a['t']:%H:%M:%S}Z (monitoring endpoint {r.status_code}, needs an admin key)"))
+        else:
+            rows.append(Row("task processor", "WARN", f"monitoring endpoint {r.status_code} and no audit webhook received yet",
+                            "run `flagsmith run-task-processor` with TASK_RUN_METHOD=TASK_PROCESSOR (" + DOCS + "), then change any flag"))
     except Exception as e:
-        rows.append(Row("task processor", "WARN", f"unreachable at {s.flagsmith_task_processor_url}: {type(e).__name__}",
-                        "set FLAGSMITH_TASK_PROCESSOR_URL; without a task processor audit webhooks never fire"))
+        rows.append(Row("task processor", "WARN", f"{type(e).__name__}", "check FLAGSMITH_API_URL"))
     # 4 webhooks configured
     u = s.steroid_public_url.rstrip("/")
     missing = []
@@ -78,7 +82,6 @@ async def run() -> list[Row]:
     n = last["n"] if last else 0
     rows.append(Row("identity webhook traffic (24h)", "PASS" if n else "WARN", f"{n} evaluations, last {last['t'] if last and last['t'] else 'never'}",
                     "" if n else "evaluate an identity through an SDK (POST /api/v1/identities/); /flags/ and local evaluation never fire the webhook"))
-    a = await db.fetch_one("select max(received_at) as t, count(*) as n from audit_event")
     rows.append(Row("audit events received", "PASS" if a and a["n"] else "WARN", f"{a['n'] if a else 0} total, last {a['t'] if a and a['t'] else 'never'}",
                     "" if a and a["n"] else "change a flag in the Flagsmith UI; needs the task processor"))
     bad = await db.fetch_one("select count(*) as n from raw_webhook where sig_ok is false")

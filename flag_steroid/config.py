@@ -13,7 +13,6 @@ class Settings(BaseSettings):
 
     steroid_database_url: str = "postgresql://postgres:password@localhost:5432/steroid"
     flagsmith_api_url: str = "http://flagsmith:8000"
-    flagsmith_task_processor_url: str = "http://flagsmith-task-processor:8000"
     flagsmith_master_api_key: str | None = None
     flagsmith_database_url: str | None = None
     steroid_public_url: str = "http://steroid:8088"

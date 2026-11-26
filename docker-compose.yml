@@ -18,7 +18,6 @@ x-steroid-env: &steroid-env
   STEROID_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/steroid
   FLAGSMITH_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/flagsmith
   FLAGSMITH_API_URL: http://flagsmith:8000
-  FLAGSMITH_TASK_PROCESSOR_URL: http://flagsmith-task-processor:8000
   STEROID_PUBLIC_URL: http://steroid:8088
   FLAGSMITH_MASTER_API_KEY: ${FLAGSMITH_MASTER_API_KEY:-}
 

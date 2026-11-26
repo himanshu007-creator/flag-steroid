@@ -36,7 +36,7 @@ def doctor(as_json: bool = typer.Option(False, "--json")) -> None:
     from . import doctor as d
     rows = asyncio.run(d.run())
     if as_json:
-        con.print_json(json.dumps([r.__dict__ for r in rows]))
+        print(json.dumps([r.__dict__ for r in rows]))
     else:
         t = Table(title="steroid doctor", show_lines=False)
         t.add_column("check"); t.add_column("status"); t.add_column("detail"); t.add_column("fix")
