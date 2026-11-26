@@ -93,3 +93,17 @@ services:
       steroid:
         condition: service_healthy
     restart: "no"
+
+  demo-app:
+    build: ./demo-app
+    image: ghcr.io/himanshu007-creator/flag-steroid-demo:latest
+    environment:
+      FLAGSMITH_API_URL: http://flagsmith:8000
+      DEMO_MODE: ${DEMO_MODE:-broken}
+      DEMO_RATE: ${DEMO_RATE:-2}
+    volumes:
+      - steroid-data:/data:ro
+    depends_on:
+      bootstrap:
+        condition: service_completed_successfully
+    restart: unless-stopped

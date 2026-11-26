@@ -36,6 +36,59 @@ def _warn(msg: str) -> None:
     con.print(f"[yellow]![/] {msg}")
 
 
+async def seed_demo(api: Flagsmith, creds: dict) -> None:
+    """Flags, a segment override, a metric and a running experiment, deliberately in the BROKEN starting state
+    (MV option without a key → check 1 FAIL; `steroid demo-fix` repairs it)."""
+    p, e = creds["project_id"], creds["env_key"]
+    feats = {f["name"]: f for f in await api.list(f"/projects/{p}/features/")}
+    if "checkout_button" not in feats:
+        r = await api.post(f"/projects/{p}/features/", {"name": "checkout_button", "type": "MULTIVARIATE", "default_enabled": True, "initial_value": "control",
+                                                        "multivariate_options": [{"type": "unicode", "string_value": "variant_a", "default_percentage_allocation": 50}]})
+        feats["checkout_button"] = r.json()
+        _ok("feature checkout_button (multivariate, option intentionally unkeyed)")
+    if "dark_mode" not in feats:
+        feats["dark_mode"] = (await api.post(f"/projects/{p}/features/", {"name": "dark_mode", "default_enabled": False, "initial_value": "off"})).json()
+        _ok("feature dark_mode")
+    segs = {s["name"]: s for s in await api.list(f"/projects/{p}/segments/")}
+    if "pro_users" not in segs:
+        segs["pro_users"] = (await api.post(f"/projects/{p}/segments/", {"name": "pro_users", "project": p, "rules": [
+            {"type": "ALL", "rules": [{"type": "ANY", "conditions": [{"operator": "EQUAL", "property": "plan", "value": "pro"}]}]}]})).json()
+        r = await api.post("/features/feature-segments/", {"feature": feats["dark_mode"]["id"], "segment": segs["pro_users"]["id"], "environment": creds["env_id"]}, raise_=False)
+        if r.status_code in (200, 201):
+            fs_id = r.json()["id"]
+            r2 = await api.post("/features/featurestates/", {"feature": feats["dark_mode"]["id"], "environment": creds["env_id"], "feature_segment": fs_id,
+                                                              "enabled": True, "feature_state_value": {"type": "unicode", "string_value": "on"}}, raise_=False)
+            (_ok if r2.status_code in (200, 201) else _bad)(f"segment override dark_mode=on for pro_users: {r2.status_code} {r2.text[:120] if r2.status_code >= 300 else ''}")
+        else:
+            _bad(f"feature-segment for pro_users: {r.status_code} {r.text[:120]}")
+    mets = await api.list(f"/environments/{e}/experiment-metrics/")
+    m = mets[0]["id"] if mets else (await api.post(f"/environments/{e}/experiment-metrics/", {"name": "Purchases", "aggregation": "count", "direction": "up",
+                                                                                                 "definition": {"version": 1, "event": "purchase"}})).json()["id"]
+    exps = await api.list(f"/environments/{e}/experiments/")
+    if not exps:
+        f = feats["checkout_button"]
+        mvo = (await api.list(f"/projects/{p}/features/{f['id']}/mv-options/"))[0]
+        x = (await api.post(f"/environments/{e}/experiments/", {"feature": f["id"], "name": "Checkout button test", "hypothesis": "variant_a lifts purchases",
+                                                                 "metrics": [{"metric": str(m), "expected_direction": "increase"}],
+                                                                 "experiment_rollout": {"enabled": True, "rollout_percentage": 100, "feature_state_value": {"type": "string", "value": "control"},
+                                                                                        "multivariate_feature_state_values": [{"multivariate_feature_option": mvo["id"], "percentage_allocation": 50}]}})).json()
+        await api.post(f"/environments/{e}/experiments/{x['id']}/start/")
+        _ok(f"experiment '{x['name']}' running")
+
+
+async def demo_fix() -> bool:
+    """Repair the seeded trap: give every unkeyed multivariate option its key (PATCH 500s on 2.295.2, so SQL)."""
+    eng = db.flagsmith_engine()
+    if not eng:
+        _bad("FLAGSMITH_DATABASE_URL needed"); return False
+    from sqlalchemy import text
+    async with eng.begin() as conn:
+        res = await conn.execute(text("update multivariate_multivariatefeatureoption set key = coalesce(string_value, cast(integer_value as text), cast(boolean_value as text)) where key is null returning id, key"))
+        rows = res.fetchall()
+    _ok(f"keyed {len(rows)} option(s): {[(r[0], r[1]) for r in rows]}") if rows else _ok("all options already keyed")
+    return True
+
+
 async def demo_account(api_base: str) -> dict:
     """Idempotent: signs up or logs in, reuses the first org/project/env. Returns credentials dict."""
     s = settings()
@@ -171,6 +224,8 @@ async def run(demo: bool, env_filter: str | None, print_sql: bool, skip_verify: 
     api = Flagsmith()
     try:
         ok = True
+        if demo:
+            await seed_demo(api, s.credentials())
         for org in await api.organisations():
             envs = [e for p in await api.projects(org["id"]) for e in await api.environments(p["id"])]
             if env_filter:

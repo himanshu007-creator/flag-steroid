@@ -122,6 +122,13 @@ def why(identifier: str = typer.Option(...), feature: str = typer.Option(...), e
     print(json.dumps(c, default=str) if as_json else w.card_text(c))
 
 
+@app.command(name="demo-fix")
+def demo_fix() -> None:
+    """Repair the demo trap (set the missing variant key). Then restart demo-app with DEMO_MODE=fixed."""
+    from . import bootstrap as b
+    raise typer.Exit(0 if asyncio.run(b.demo_fix()) else 1)
+
+
 @app.command()
 def sync() -> None:
     """One config sync from the Flagsmith Management API."""
