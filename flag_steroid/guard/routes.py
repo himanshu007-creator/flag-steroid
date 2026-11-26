@@ -88,6 +88,13 @@ async def act(hit: dict) -> dict:
     return {"hit": hit, "actions": results}
 
 
+@router.post("/guard/arm")
+async def arm(feature: str = Form(...), environment_id: int = Form(...), armed: str = Form("off"), dry_run: str = Form("off")) -> RedirectResponse:
+    await db.execute("insert into guard_arm (feature, environment_id, armed, dry_run) values (:f, :e, :a, :d) on conflict (feature, environment_id) do update set armed = excluded.armed, dry_run = excluded.dry_run",
+                     f=feature, e=environment_id, a=armed == "on", d=dry_run == "on")
+    return RedirectResponse("/guard", status_code=303)
+
+
 @router.post("/guard/{tok}")
 async def guard(tok: str, request: Request) -> JSONResponse:
     if not secrets.compare_digest(tok, await token()):
@@ -108,10 +115,3 @@ async def guard_page(request: Request) -> HTMLResponse:
     feats = await db.fetch_all("select f.name, e.id as env_id, e.name as env from fs_feature f join fs_environment e on e.project_id = f.project_id order by f.name, e.id")
     actions = await db.fetch_all("select * from guard_action order by at desc limit 20")
     return render(request, "guard.html", envs=await _envs(), arms=arms, feats=feats, actions=actions, token=await token(), public=settings().steroid_public_url, page="guard")
-
-
-@router.post("/guard/arm")
-async def arm(feature: str = Form(...), environment_id: int = Form(...), armed: str = Form("off"), dry_run: str = Form("off")) -> RedirectResponse:
-    await db.execute("insert into guard_arm (feature, environment_id, armed, dry_run) values (:f, :e, :a, :d) on conflict (feature, environment_id) do update set armed = excluded.armed, dry_run = excluded.dry_run",
-                     f=feature, e=environment_id, a=armed == "on", d=dry_run == "on")
-    return RedirectResponse("/guard", status_code=303)
