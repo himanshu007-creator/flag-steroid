@@ -63,12 +63,21 @@ async def sync_once(api: Flagsmith | None = None) -> dict[str, int]:
                         feat_id = feat.get("id") if isinstance(feat, dict) else feat
                         if "experiment_rollout" not in x:  # list serializer omits the rollout; the detail has it
                             x = await api.get(f"/environments/{e['api_key']}/experiments/{x['id']}/")
-                        await db.execute("insert into fs_experiment (id, environment_id, feature_id, name, status, started_at, ended_at, rollout, metrics, synced_at) values "
-                                         "(:id,:env,:feature,:name,:status,cast(:started as timestamptz),cast(:ended as timestamptz),cast(:rollout as jsonb),cast(:metrics as jsonb),:now) "
+                        fs_results = fs_exposures = None
+                        if x.get("status") != "created":  # Flagsmith's own stored numbers, for the reconciliation column (never refreshed by us)
+                            try:
+                                fs_results = await api.get(f"/environments/{e['api_key']}/experiments/{x['id']}/results/")
+                                fs_exposures = await api.get(f"/environments/{e['api_key']}/experiments/{x['id']}/exposures/")
+                            except httpx.HTTPStatusError:
+                                pass
+                        await db.execute("insert into fs_experiment (id, environment_id, feature_id, name, status, started_at, ended_at, rollout, metrics, results, exposures, synced_at) values "
+                                         "(:id,:env,:feature,:name,:status,cast(:started as timestamptz),cast(:ended as timestamptz),cast(:rollout as jsonb),cast(:metrics as jsonb),cast(:results as jsonb),cast(:exposures as jsonb),:now) "
                                          "on conflict (id) do update set status=excluded.status, started_at=excluded.started_at, ended_at=excluded.ended_at, "
-                                         "rollout=excluded.rollout, metrics=excluded.metrics, name=excluded.name, synced_at=excluded.synced_at",
+                                         "rollout=excluded.rollout, metrics=excluded.metrics, name=excluded.name, synced_at=excluded.synced_at, "
+                                         "results=coalesce(excluded.results, fs_experiment.results), exposures=coalesce(excluded.exposures, fs_experiment.exposures)",
                                          id=x["id"], env=e["id"], feature=feat_id, name=x.get("name"), status=x.get("status"), started=x.get("started_at"),
-                                         ended=x.get("ended_at"), rollout=json.dumps(x.get("experiment_rollout")), metrics=json.dumps(x.get("metrics")), now=now)
+                                         ended=x.get("ended_at"), rollout=json.dumps(x.get("experiment_rollout")), metrics=json.dumps(x.get("metrics")),
+                                         results=json.dumps(fs_results) if fs_results else None, exposures=json.dumps(fs_exposures) if fs_exposures else None, now=now)
                         counts["experiments"] += 1
                     for m in mets:
                         await db.execute("insert into fs_metric (id, environment_id, name, event, aggregation, direction) values (:id,:env,:name,:event,:agg,:dir) "

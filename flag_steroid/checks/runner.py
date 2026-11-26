@@ -39,5 +39,9 @@ async def _flagsmith_numbers(exp_id: int) -> dict | None:
     res = row["results"] if isinstance(row["results"], dict) else json.loads(row["results"])
     payload = (res.get("results") or res).get("payload") or {}
     metrics = payload.get("metrics") or []
-    return {"variants": {k: {"n": v.get("n"), "sum": v.get("sum")} for k, v in (metrics[0].get("variants") or {}).items()} if metrics else {},
-            "srm_p_value": payload.get("srm_p_value"), "as_of": (res.get("results") or res).get("as_of")}
+    ex = await db.fetch_one("select exposures from fs_experiment where id = :x", x=exp_id)
+    exp = (ex or {}).get("exposures")
+    exp = exp if isinstance(exp, dict) or exp is None else json.loads(exp)
+    excluded = (((exp or {}).get("exposures") or exp or {}).get("payload") or {}).get("excluded_identities")
+    return {"variants": {k: {"n": v.get("n"), "sum": int(v.get("sum") or 0)} for k, v in (metrics[0].get("variants") or {}).items()} if metrics else {},
+            "excluded_identities": excluded, "srm_p_value": payload.get("srm_p_value"), "as_of": (res.get("results") or res).get("as_of")}
