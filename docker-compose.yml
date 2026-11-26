@@ -1,0 +1,96 @@
+# flag-steroid demo stack: Flagsmith 2.295.2 + task processor + one postgres (two DBs) + flag-steroid + one-shot bootstrap.
+# `docker compose up -d` then open http://localhost:${STEROID_PORT:-8088} and http://localhost:${FLAGSMITH_PORT:-8000}
+x-flagsmith-env: &flagsmith-env
+  DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/flagsmith
+  USE_POSTGRES_FOR_ANALYTICS: 'true'
+  ENVIRONMENT: production
+  DJANGO_ALLOWED_HOSTS: '*'
+  FLAGSMITH_DOMAIN: localhost:${FLAGSMITH_PORT:-8000}
+  DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-change-me-demo-secret}
+  WAREHOUSE_CREDENTIALS_SECRET: ${DJANGO_SECRET_KEY:-change-me-demo-secret}
+  TASK_RUN_METHOD: TASK_PROCESSOR
+  EXPERIMENTATION_ENABLED: 'true'
+  PROMETHEUS_ENABLED: 'true'
+  ENABLE_ADMIN_ACCESS_USER_PASS: 'true'
+  PREVENT_SIGNUP: 'false'
+
+x-steroid-env: &steroid-env
+  STEROID_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/steroid
+  FLAGSMITH_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/flagsmith
+  FLAGSMITH_API_URL: http://flagsmith:8000
+  FLAGSMITH_TASK_PROCESSOR_URL: http://flagsmith-task-processor:8000
+  STEROID_PUBLIC_URL: http://steroid:8088
+  FLAGSMITH_MASTER_API_KEY: ${FLAGSMITH_MASTER_API_KEY:-}
+
+volumes:
+  pgdata:
+  steroid-data:
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: flagsmith
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./compose/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -d flagsmith -U postgres']
+      interval: 2s
+      timeout: 2s
+      retries: 20
+      start_period: 20s
+
+  migrate-db:
+    image: flagsmith/flagsmith:2.295.2
+    command: [migrate]
+    environment: *flagsmith-env
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  flagsmith:
+    image: flagsmith/flagsmith:2.295.2
+    command: [serve]
+    environment: *flagsmith-env
+    ports:
+      - ${FLAGSMITH_PORT:-8000}:8000
+    depends_on:
+      migrate-db:
+        condition: service_completed_successfully
+
+  flagsmith-task-processor:
+    image: flagsmith/flagsmith:2.295.2
+    command: run-task-processor
+    environment: *flagsmith-env
+    depends_on:
+      migrate-db:
+        condition: service_completed_successfully
+
+  steroid:
+    build: .
+    image: ghcr.io/himanshu007-creator/flag-steroid:latest
+    environment: *steroid-env
+    volumes:
+      - steroid-data:/data
+    ports:
+      - ${STEROID_PORT:-8088}:8088
+    depends_on:
+      postgres:
+        condition: service_healthy
+      flagsmith:
+        condition: service_started
+
+  bootstrap:
+    image: ghcr.io/himanshu007-creator/flag-steroid:latest
+    command: ["sh", "-c", "until python -c \"import urllib.request;urllib.request.urlopen('http://flagsmith:8000/health/liveness')\" 2>/dev/null; do sleep 2; done; steroid bootstrap --demo"]
+    environment: *steroid-env
+    volumes:
+      - steroid-data:/data
+    depends_on:
+      steroid:
+        condition: service_healthy
+    restart: "no"

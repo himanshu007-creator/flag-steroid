@@ -1,0 +1,52 @@
+[project]
+name = "flag-steroid"
+version = "0.1.0"
+description = "Every flag evaluation your self-hosted Flagsmith makes, with the reason. Plus 8 checks that catch experiments silently producing garbage."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+authors = [{ name = "Himanshu" }]
+dependencies = [
+  "fastapi==0.165.0",
+  "uvicorn==0.54.0",
+  "sse-starlette==3.7.1",
+  "pydantic==2.14.4",
+  "pydantic-settings>=2.6",
+  "sqlalchemy[asyncio]==2.1.9",
+  "psycopg[binary]==3.3.9",
+  "httpx==0.28.1",
+  "typer==0.29.2",
+  "rich==15.0.0",
+  "jinja2==3.1.6",
+  "python-multipart==0.0.34",
+]
+
+[project.scripts]
+steroid = "flag_steroid.cli:app"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "ruff>=0.8", "mypy>=1.13"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["flag_steroid"]
+
+[tool.ruff]
+line-length = 160
+target-version = "py312"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["E501", "E702", "E731"]
