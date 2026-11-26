@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sse_starlette import EventSourceResponse
 
 from . import db, doctor
+from .guard.routes import router as guard_router
 from .ingest import bus, writer
 from .ingest.webhooks import router as ingest_router
 from .sync import poller
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="flag-steroid", lifespan=lifespan)
 app.include_router(ingest_router)
 app.include_router(pages.router)
+app.include_router(guard_router)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "views" / "static")), name="static")
 
 

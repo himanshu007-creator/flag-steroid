@@ -130,6 +130,60 @@ def demo_fix() -> None:
 
 
 @app.command()
+def prune(keep_days: int = typer.Option(30), yes: bool = typer.Option(False, "--yes", help="actually delete (default is dry-run)")) -> None:
+    """Delete duplicate exposures and events older than --keep-days from Flagsmith's events table. Never touches a running experiment's window."""
+    from . import db
+    from .prune import pruner
+
+    async def go():
+        await db.apply_schema()
+        p = await pruner.plan(keep_days)
+        if yes and p["ids"]:
+            p["deleted"] = await pruner.execute(p["ids"])
+        return p
+
+    p = asyncio.run(go())
+    ids = p.pop("ids")
+    con.print(p)
+    con.print(f"[green]deleted {p['deleted']} rows[/]" if "deleted" in p else f"[yellow]dry-run: {len(ids)} rows would be deleted; add --yes[/]")
+
+
+notify_app = typer.Typer(help="Slack incoming-webhook target for check transitions, flag diffs and impact lines.")
+app.add_typer(notify_app, name="notify")
+
+
+@notify_app.command("add")
+def notify_add(url: str) -> None:
+    from . import db
+    from .notify import slack
+
+    async def go():
+        await db.apply_schema(); await slack.set_target(url)
+    asyncio.run(go()); con.print("[green]✓[/] Slack target saved")
+
+
+@notify_app.command("test")
+def notify_test() -> None:
+    from . import db
+    from .notify import slack
+
+    async def go():
+        await db.apply_schema()
+        return await slack.post({"text": ":syringe: flag-steroid is connected. Check transitions, flag diffs and impact counts will land here."})
+    con.print("[green]✓ sent[/]" if asyncio.run(go()) else "[red]✗ not sent (no target or Slack rejected it)[/]")
+
+
+@notify_app.command("remove")
+def notify_remove() -> None:
+    from . import db
+    from .notify import slack
+
+    async def go():
+        await db.apply_schema(); await slack.set_target(None)
+    asyncio.run(go()); con.print("removed")
+
+
+@app.command()
 def sync() -> None:
     """One config sync from the Flagsmith Management API."""
     from . import db

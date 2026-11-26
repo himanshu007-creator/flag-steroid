@@ -37,3 +37,6 @@ CREATE INDEX IF NOT EXISTS identity_value_change_ref ON identity_value_change (c
 
 CREATE TABLE IF NOT EXISTS check_run (id bigserial primary key, experiment_id int, ran_at timestamptz, status text, report jsonb);
 CREATE TABLE IF NOT EXISTS check_state (experiment_id int, check_name text, status text, since timestamptz, consecutive int, primary key (experiment_id, check_name));
+CREATE TABLE IF NOT EXISTS notify_deadletter (id bigserial primary key, target text, webhook_id text, status int, attempts int, body jsonb, failed_at timestamptz);
+CREATE TABLE IF NOT EXISTS guard_arm (feature text, environment_id int, armed bool default false, dry_run bool default true, primary key (feature, environment_id));
+CREATE TABLE IF NOT EXISTS guard_action (id bigserial primary key, at timestamptz, source text, feature text, environment_id int, alert text, dry_run bool, result text, before_state jsonb);

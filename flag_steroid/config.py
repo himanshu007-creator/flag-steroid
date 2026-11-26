@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     flagsmith_master_api_key: str | None = None
     flagsmith_database_url: str | None = None
     steroid_public_url: str = "http://steroid:8088"
+    flagsmith_ui_url: str = "http://localhost:8000"  # for deep links in Slack
+    steroid_guard_token: str = ""
     steroid_webhook_secret: str = ""
     steroid_data_dir: Path = Path("/data")
     steroid_sync_interval_s: int = 60

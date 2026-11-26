@@ -28,6 +28,14 @@ async def run(exp: int | str, ctx: context.ExperimentContext | None = None, pers
               "steroid_numbers": ours, "flagsmith_numbers": await _flagsmith_numbers(ctx.id)}
     if persist:
         await db.execute("insert into check_run (experiment_id, ran_at, status, report) values (:x, now(), :s, cast(:r as jsonb))", x=ctx.id, s=status, r=json.dumps(report, default=str))
+        from ..notify import slack
+
+        try:
+            await slack.notify_report(report)
+        except Exception:
+            import logging
+
+            logging.getLogger("steroid.notify").exception("transition notify failed")
     return report
 
 

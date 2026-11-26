@@ -11,6 +11,7 @@ from datetime import datetime
 
 from .. import db
 from ..insights import value_change
+from ..notify import slack
 from . import bus, parse
 
 log = logging.getLogger("steroid.ingest")
@@ -104,3 +105,7 @@ async def write(items: list[Item]) -> None:
             "cast(:previous_state as jsonb), cast(:new_state as jsonb), :received_at) on conflict do nothing", rows=changes)
         for r in changes:
             bus.publish(r["environment_id"] or 0, {"type": "flag_change", "feature": r["feature"], "event_type": r["event_type"]})
+            try:
+                await slack.on_flag_change({**r, "previous_state": json.loads(r["previous_state"]), "new_state": json.loads(r["new_state"])})
+            except Exception:
+                log.exception("slack diff failed")

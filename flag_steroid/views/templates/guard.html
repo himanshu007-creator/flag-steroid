@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block title %}Guardrail · flag-steroid{% endblock %}{% block body %}
+<h1>Guardrail kill-switch</h1>
+<p class="muted">Point Alertmanager, Grafana or Sentry at <code>POST {{ public }}/guard/{{ token }}</code> with a <code>flagsmith_feature</code> label (or <code>{"feature": "…"}</code>). Only <b>armed</b> flags are touched; dry-run logs instead of disabling. Re-enable is manual, on purpose.</p>
+<section class="cols"><div><h2>Arm a flag</h2>
+<form method="post" action="/guard/arm" class="bar"><select name="feature">{% for f in feats|unique(attribute='name') %}<option>{{ f.name }}</option>{% endfor %}</select>
+<select name="environment_id">{% for e in envs %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select>
+<label><input type="checkbox" name="armed" checked> armed</label><label><input type="checkbox" name="dry_run" checked> dry-run</label><button>save</button></form>
+<table class="list"><tr><th>flag</th><th>env</th><th>armed</th><th>dry-run</th></tr>{% for a in arms %}<tr><td>{{ a.feature }}</td><td>{{ a.env }}</td><td>{{ 'yes' if a.armed else 'no' }}</td><td>{{ 'yes' if a.dry_run else 'LIVE' }}</td></tr>{% endfor %}</table>
+<h3>Try it</h3><pre>curl -X POST {{ public }}/guard/{{ token }} -H 'content-type: application/json' -d '{"alerts":[{"status":"firing","labels":{"alertname":"CheckoutErrorRate","flagsmith_feature":"checkout_button"},"annotations":{"summary":"5xx rate 12% for 5m"}}]}'</pre></div>
+<div><h2>Actions</h2><table class="list"><tr><th>at</th><th>source</th><th>flag</th><th>alert</th><th>result</th></tr>
+{% for a in actions %}<tr><td>{{ a.at|dt }}</td><td>{{ a.source }}</td><td>{{ a.feature }}</td><td class="small">{{ a.alert }}</td><td class="{{ 'fix' if a.dry_run }}">{{ a.result }}</td></tr>{% else %}<tr><td colspan="5" class="muted">nothing yet</td></tr>{% endfor %}</table></div></section>{% endblock %}
