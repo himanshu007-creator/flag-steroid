@@ -30,7 +30,8 @@ CREATE TABLE IF NOT EXISTS flag_change (id bigserial primary key, event_type tex
   previous_state jsonb, new_state jsonb, received_at timestamptz, unique (feature_id, environment_id, changed_at, event_type));
 
 CREATE TABLE IF NOT EXISTS identity_value_change (id bigserial primary key, env_id int, identity text, feature text, old_value text, new_value text,
-  cause text, cause_ref text, changed_at timestamptz);
+  cause text, cause_ref text, changed_at timestamptz, evidence text);
+ALTER TABLE identity_value_change ADD COLUMN IF NOT EXISTS evidence text;
 CREATE INDEX IF NOT EXISTS identity_value_change_ident ON identity_value_change (env_id, identity, feature, changed_at);
 CREATE INDEX IF NOT EXISTS identity_value_change_ref ON identity_value_change (cause_ref);
 

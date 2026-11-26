@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from .. import db
+from ..insights import value_change
 from . import bus, parse
 
 log = logging.getLogger("steroid.ingest")
@@ -80,6 +81,11 @@ async def write(items: list[Item]) -> None:
             "insert into identity_event (seq, received_at, environment_id, identity, body_hash, received_minute, traits, segments, flags, in_experiments) "
             "values (:seq, :received_at, :environment_id, :identity, :body_hash, :received_minute, cast(:traits as jsonb), cast(:segments as jsonb), "
             "cast(:flags as jsonb), :in_experiments) on conflict do nothing", rows=idents)
+        for env_id, ident in {(r["environment_id"], r["identity"]) for r in idents}:
+            try:
+                await value_change.rebuild(env_id, ident)
+            except Exception:
+                log.exception("value_change rebuild failed for %s", ident)
         for r in idents:
             bus.publish(r["environment_id"], {"type": "identity", "identity": r["identity"], "received_at": r["received_at"].isoformat(),
                                               "flags": json.loads(r["flags"]), "traits": json.loads(r["traits"]),
