@@ -1,0 +1,21 @@
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, tip %}{% block title %}flag-steroid · Traits{% endblock %}{% block body %}
+{{ page_head('traits', 'What do we actually know about identities?', 'traits are visible one identity at a time. There is no inventory, no value distribution, and nothing says which segments depend on a trait.', 'traits') }}
+{% if not rows %}{{ empty('No traits seen yet', 'Traits arrive with each identity evaluation through the webhook.', '/live', 'watch live', 'traits') }}{% else %}
+<div class="toolbar">
+  <span class="small muted">Latest traits per identity over 14 days {{ tip('Change a trait and every segment listed here re-evaluates. That is the blast radius Flagsmith does not show you.') }}</span>
+  <span class="sp"></span><span class="count"><b>{{ rows|length }}</b> trait keys</span>
+</div>
+<div class="card pad0"><div class="tablewrap"><table class="dtable">
+  <thead><tr><th style="width:16%">trait</th><th style="width:92px" class="num">identities</th><th style="width:78px" class="num">values</th><th>distribution</th><th style="width:22%">segments that depend on it</th></tr></thead>
+  <tbody>{% for r in rows %}
+  <tr>
+    <td><span class="mono" style="color:var(--accent-text)">{{ r.key }}</span></td>
+    <td class="num">{{ r.identities }}</td>
+    <td class="num">{{ r.distinct_values }}</td>
+    <td><div class="cellrow">{% for v, n in r.top %}<span class="chip" title="{{ v }} · {{ n }} identities">{{ v }} <b>{{ n }}</b></span>{% endfor %}</div></td>
+    <td>{% if r.segments %}<div class="cellrow">{% for sg in r.segments %}<span class="badge">{{ sg }}</span>{% endfor %}</div>{% else %}<span class="dim">none</span>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div></div>
+<p class="xs dim mt2">A trait with no segment depending on it is free to change. One with several is a blast radius: editing it moves every identity across those segment boundaries at once.</p>
+{% endif %}
+{% endblock %}

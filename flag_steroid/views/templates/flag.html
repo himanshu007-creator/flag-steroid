@@ -1,6 +1,24 @@
 {% extends "base.html" %}{% from "_ui.html" import page_head, pill, callout %}{% block title %}{{ d.feature }} · flag-steroid{% endblock %}{% block body %}
 {{ page_head('flag · ' ~ d.feature, 'Who gets what from ' ~ d.feature ~ ', and what changed it?', 'per-variant evaluations, reasons and audience are not available; LaunchDarkly calls these Flag Insights and Audiences.') }}
 <link rel="stylesheet" href="/static/vendor/uPlot.min.css"><script src="/static/vendor/uPlot.iife.min.js"></script><script src="/static/charts.js"></script>
+{% if control.state %}
+<section class="card control">
+  <div class="hd"><h3>Environment default · {{ control.env_name }}</h3>
+    <span class="xs dim">{% if control.state.segment_overrides %}{{ control.state.segment_overrides }} segment override{{ 's' if control.state.segment_overrides != 1 }} sit above this{% else %}no segment overrides{% endif %}</span></div>
+  {% if control.saved %}<div class="callout ok">Saved in Flagsmith. It appears in Changes once the webhook arrives.</div>{% endif %}
+  {% if control.err == 'noauth' %}<div class="callout fail">No admin credentials configured, so flag-steroid cannot write. Set <code>FLAGSMITH_MASTER_API_KEY</code>.</div>
+  {% elif control.err %}<div class="callout fail">Flagsmith refused the change ({{ control.err }}).</div>{% endif %}
+  <form method="post" action="/flags/{{ d.feature }}/set" class="row wrap gap-sm mt3"
+        onsubmit="return confirm('{{ d.feature }} in {{ control.env_name }}\n\n{{ control.state.value }} ({{ 'on' if control.state.enabled else 'off' }})  →  ' + this.value.value + ' (' + (this.enabled.checked ? 'on' : 'off') + ')\n\n{% if control.prod %}This is a production environment. {% endif %}Apply to Flagsmith?')">
+    <input type="hidden" name="env" value="{{ env }}">
+    <label class="switch"><input type="checkbox" name="enabled" {{ 'checked' if control.state.enabled }}><span class="tr"></span>enabled</label>
+    <label class="small muted row gap-sm">value <input name="value" value="{{ control.state.value if control.state.value is not none else '' }}" style="min-width:140px"></label>
+    <button class="primary sm" {{ 'disabled' if not control.can_write }}>{{ icon('check', 14) }} apply in Flagsmith</button>
+    {% if control.prod %}<span class="pill fail">production</span>{% endif %}
+    <span class="xs dim">environment default only · overrides stay in Flagsmith</span>
+  </form>
+</section>
+{% endif %}
 <section class="card"><div class="row between wrap"><h3>Evaluations per value · last 48 h <span class="dim">· dashed = flag change</span></h3><span class="row small">{% for v in d.vals %}<span><i class="sw" style="background:{{ d.colors[v] }}"></i><code>{{ v }}</code></span>{% endfor %}<a class="fs btn sm" href="{{ fs_link }}">open in Flagsmith</a></span></div>
 <div id="c-values" class="chart"></div><script type="application/json" data-chart="c-values">{{ charts.vals|tojson }}</script></section>
 <section class="cols"><div class="card"><h3>Reason mix over time</h3><div id="c-kinds" class="chart"></div><script type="application/json" data-chart="c-kinds">{{ charts.kinds|tojson }}</script></div>

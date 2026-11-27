@@ -6,7 +6,7 @@ from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -14,6 +14,7 @@ from markupsafe import Markup
 from .. import db, doctor
 from ..checks import runner
 from ..insights import aggregates, value_change, why
+from ..insights import segments as seg_insights
 from . import links
 
 try:
@@ -32,6 +33,8 @@ NAV = [
     ("Observe", "flags", "Flags", "/flags", "flags", "What is on, for whom, right now"),
     ("Observe", "live", "Live", "/live", "live", "Evaluations as they happen"),
     ("Observe", "identities", "Identities", "/identities", "identities", "Why did this user flip?"),
+    ("Observe", "segments", "Segments", "/segments", "segments", "Who is actually in each segment?"),
+    ("Observe", "traits", "Traits", "/traits", "traits", "What do we know about identities?"),
     ("Experiment", "experiments", "Experiments", "/experiments", "experiments", "Can I trust these results?"),
     ("Govern", "changes", "Changes", "/changes", "changes", "What changed, how risky, undo it"),
     ("Govern", "debt", "Debt", "/debt", "debt", "Which flags can I delete?"),
@@ -195,6 +198,35 @@ async def why_card(request: Request, env: int, identifier: str, feature: str, fo
                         fs_link=links.feature(f["project_id"] if f else None, c.get("env_key"), f["id"] if f else None))
 
 
+@router.get("/segments", response_class=HTMLResponse)
+async def segments_page(request: Request, env: int = 0) -> HTMLResponse:
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    d = await seg_insights.reach(env)
+    return await render(request, "segments.html", envs=envs, env=env, d=d,
+                        overlap=seg_insights.overlap(d["segments"]), page="segments")
+
+
+@router.get("/segments/{seg_id}", response_class=HTMLResponse)
+async def segment_drawer(request: Request, seg_id: int, env: int = 0) -> HTMLResponse:
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    d = await seg_insights.reach(env)
+    s = next((x for x in d["segments"] if x["id"] == seg_id), None)
+    if not s:
+        return HTMLResponse('<div class="dhd"><h2>Not found</h2></div><div class="dbody"><p class="muted small">That segment is no longer synced.</p></div>')
+    return HTMLResponse(T.get_template("_segment_drawer.html").render(
+        s=s, env=env, total=d["total"], days=d["days"],
+        fs_link=links.segment(d["project"], seg_id), **T.env.globals))
+
+
+@router.get("/traits", response_class=HTMLResponse)
+async def traits_page(request: Request, env: int = 0) -> HTMLResponse:
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    return await render(request, "traits.html", envs=envs, env=env, rows=await seg_insights.trait_table(env), page="traits")
+
+
 @router.get("/experiments", response_class=HTMLResponse)
 async def experiments(request: Request) -> HTMLResponse:
     rows = await db.fetch_all("select x.id, x.name, x.status, x.started_at, f.name as feature, e.name as env, l.status as last_status, l.ran_at as last_run, l.report "
@@ -322,7 +354,17 @@ async def flag(request: Request, feature: str, env: int = 0) -> HTMLResponse:
               "kinds": {"x": x, "height": 160, "series": [{"label": k, "color": kc, "data": d["kind_series"][k]} for k, kc in
                                                            [("default", "var(--dim)"), ("segment", "var(--info)"), ("split", "var(--amber)"), ("override", "var(--purple-soft)")]]}}
     f = await db.fetch_one("select f.id, e.project_id, e.api_key from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e and f.name = :n", e=env, n=feature)
-    return await render(request, "flag.html", envs=envs, env=env, d=d, charts=charts, page="flags", fs_link=links.feature(f["project_id"], f["api_key"], f["id"]) if f else "#")
+    # the control card needs the current environment default and whether this env looks like production
+    st = await db.fetch_one("select enabled, value, segment_overrides from fs_feature_state where environment_id = :e and feature_id = :f", e=env, f=f["id"]) if f else None
+    ename = next((x["name"] for x in envs if x["id"] == env), "")
+    from ..config import settings as cfg
+
+    cs = cfg()
+    control = {"state": st, "env_name": ename, "prod": any(w in ename.lower() for w in ("prod", "live")),
+               "can_write": bool(cs.flagsmith_master_api_key or cs.credentials().get("token")),
+               "saved": request.query_params.get("saved"), "err": request.query_params.get("err")}
+    return await render(request, "flag.html", envs=envs, env=env, d=d, charts=charts, page="flags", control=control,
+                        fs_link=links.feature(f["project_id"], f["api_key"], f["id"]) if f else "#")
 
 
 @router.get("/changes", response_class=HTMLResponse)
@@ -378,6 +420,47 @@ async def revert(change_id: int):
     finally:
         await api.aclose()
     return RedirectResponse("/changes", status_code=303)
+
+
+@router.post("/flags/{feature}/set")
+async def flag_set(feature: str, env: int = Form(...), enabled: str = Form("off"), value: str = Form(""), confirm: str = Form("")):
+    """Set a flag's ENVIRONMENT DEFAULT from flag-steroid. Same scope and same PATCH as Revert: never a segment
+    or identity override, which stay read-only and deep-link to Flagsmith. The change comes back through the
+    organisation webhook, so it lands in /changes with a risk score like any other change."""
+    from fastapi.responses import RedirectResponse
+
+    from ..config import settings as cfg
+    from ..notify import slack
+    from ..sync.flagsmith_api import Flagsmith
+
+    back = f"/flags/{feature}?env={env}"
+    s = cfg()
+    if not (s.flagsmith_master_api_key or s.credentials().get("token")):
+        return RedirectResponse(f"{back}&err=noauth", status_code=303)
+    e = await db.fetch_one("select id, api_key, name from fs_environment where id = :e", e=env)
+    f = await db.fetch_one("select f.id from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e and f.name = :n", e=env, n=feature)
+    if not e or not f:
+        return RedirectResponse(f"{back}&err=unknown", status_code=303)
+
+    want_on = enabled == "on"
+    api = Flagsmith()
+    try:
+        states = await api.list(f"/environments/{e['api_key']}/featurestates/", feature=f["id"])
+        fs = next((x for x in states if x.get("feature_segment") is None and x.get("identity") is None), None)
+        if not fs:
+            return RedirectResponse(f"{back}&err=nostate", status_code=303)
+        before = {"enabled": fs.get("enabled"), "value": fs.get("feature_state_value")}
+        body: dict = {"enabled": want_on}
+        if value != "" and str(before["value"]) != value:
+            body["feature_state_value"] = value
+        r = await api.c.patch(f"/environments/{e['api_key']}/featurestates/{fs['id']}/", json=body)
+        ok = r.status_code < 300
+        if ok:
+            await slack.post({"text": f":joystick: *{feature}* in {e['name']} set to `{body.get('feature_state_value', before['value'])}` "
+                                      f"({'on' if want_on else 'off'}) from flag-steroid — was `{before['value']}` ({'on' if before['enabled'] else 'off'})"})
+    finally:
+        await api.aclose()
+    return RedirectResponse(f"{back}&{'saved=1' if ok else 'err=' + str(r.status_code)}", status_code=303)
 
 
 @router.get("/whatif", response_class=HTMLResponse)

@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, tip %}{% block title %}flag-steroid · Segments{% endblock %}
+{% block head %}<script src="/static/vendor/echarts.min.js" defer></script>{% endblock %}
+{% block body %}
+{% call page_head('segments', 'Who is actually in each segment?', 'the rules are visible, the members are not. There is no reach, no overlap, and no record of which flags a segment really decided.', 'segments') %}
+<input type="search" id="sfilter" placeholder="filter segments…" oninput="filterSegs()" aria-label="filter segments">
+{% endcall %}
+{% if not d.segments %}{{ empty('No segments synced yet', 'Create a segment in Flagsmith; the config sync picks it up within 60 s.', '/doctor', 'run doctor', 'segments') }}{% else %}
+<div class="toolbar">
+  <span class="small muted">Rules replayed against the latest traits of every identity seen in {{ d.days }} days {{ tip('Reach is computed here, with the same operators as Flagsmith’s engine. Percentage-split conditions are not replayed because they depend on hashing.') }}</span>
+  <span class="sp"></span>
+  <span class="count"><b>{{ d.segments|length }}</b> segments · <b>{{ d.total }}</b> identities observed</span>
+</div>
+<div class="card pad0">
+  <div class="tablewrap"><table class="dtable" id="segtable">
+    <thead><tr><th style="width:20%">segment</th><th style="width:150px">reach</th><th style="width:88px" class="num">matching</th><th style="width:92px" class="num">Flagsmith</th><th>rule</th><th style="width:16%">decides</th></tr></thead>
+    <tbody>{% for s in d.segments %}
+      <tr class="click" data-name="{{ s.name|lower }}" onclick="openSeg({{ s.id }})">
+        <td><span class="mono" style="color:var(--accent-text)">{{ s.name }}</span></td>
+        <td><div class="cellrow"><span class="tr" style="flex:1;height:7px;border-radius:4px;background:var(--line);overflow:hidden"><i style="display:block;height:100%;width:{{ s.pct }}%;background:var(--accent)"></i></span><span class="xs dim">{{ s.pct }}%</span></div></td>
+        <td class="num">{{ s.match }}</td>
+        <td class="num {{ 'dim' if not s.observed }}">{{ s.observed or '—' }}</td>
+        <td class="dim" title="{{ s.summary }}">{{ s.summary }}</td>
+        <td>{% if s.decides %}<div class="cellrow">{% for f in s.decides[:2] %}<span class="chip">{{ f.feature }}=<b>{{ f.value }}</b></span>{% endfor %}</div>{% else %}<span class="dim">—</span>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+<p class="xs dim mt2"><b>matching</b> is what these rules select from observed traits. <b>Flagsmith</b> is how many identities it reported as members in the last 24 h. A gap means traits changed since the last evaluation, or the segment uses a condition we do not replay.</p>
+
+{% if overlap.x|length > 1 %}
+<section class="card"><div class="hd"><h3>Segment overlap</h3><span class="xs dim">identities counted in both · Flagsmith shows this nowhere</span></div>
+<div class="chart ec" id="c-ov" style="min-height:{{ 90 + 44 * overlap.x|length }}px"></div>
+<script type="application/json" data-viz="c-ov" data-kind="heatmap">{{ overlap|tojson }}</script>
+</section>{% endif %}
+{% endif %}
+<script>
+function filterSegs(){const q=(document.getElementById('sfilter').value||'').toLowerCase();
+  document.querySelectorAll('#segtable tbody tr').forEach(r=>r.classList.toggle('hide',!r.dataset.name.includes(q)))}
+function openSeg(id){document.querySelectorAll('#segtable tbody tr').forEach(r=>r.classList.remove('on'));event.currentTarget.classList.add('on');
+  htmx.ajax('GET','/segments/'+id+'?env={{ env }}',{target:'#drawer',swap:'innerHTML'})}
+</script>
+{% endblock %}
+{% block scripts %}<script src="/static/viz.js"></script>{% endblock %}

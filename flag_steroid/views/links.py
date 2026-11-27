@@ -16,3 +16,7 @@ def identities(project_id: int | None, env_key: str | None) -> str:
 
 def experiment(project_id: int | None, env_key: str | None, exp_id: int) -> str:
     return f"{ui()}/project/{project_id}/environment/{env_key}/experiments/{exp_id}"
+
+
+def segment(project_id: int | None, segment_id: int | None) -> str:
+    return f"{ui()}/project/{project_id}/segments?id={segment_id}" if project_id else "#"

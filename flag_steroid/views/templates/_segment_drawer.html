@@ -1,0 +1,26 @@
+{# Detail panel for one segment: rules, who matches, what it decides. #}
+<div class="dhd">{{ icon('segments', 16) }}<h2>{{ s.name }}</h2>
+  <a class="fs btn sm" href="{{ fs_link }}" target="_blank" rel="noopener">{{ icon('external', 13) }} Flagsmith</a>
+  <button class="iconbtn" onclick="closeDetail()" aria-label="Close">{{ icon('x', 16) }}</button></div>
+<div class="dbody">
+  <dl class="kv">
+    <dt>reach</dt><dd>{{ s.match }} of {{ total }} observed identities ({{ s.pct }} %)</dd>
+    <dt>Flagsmith</dt><dd>{{ s.observed }} reported as members in 24 h</dd>
+    <dt>traits used</dt><dd>{{ s.traits|join(', ') or 'none' }}</dd>
+    {% if s.last_changed %}<dt>last changed</dt><dd>{{ s.last_changed|dt }}Z</dd>{% endif %}
+  </dl>
+
+  <h3 class="mt5">Rule</h3>
+  <p class="small mt2">{{ s.summary }}</p>
+  <details class="mt2"><summary>raw rules</summary><pre class="code xs mt2">{{ s.rules|tojson(indent=1) }}</pre></details>
+  <a class="btn sm mt3" href="/whatif?env={{ env }}&seg={{ s.id }}">{{ icon('whatif', 13) }} edit in what-if</a>
+
+  <h3 class="mt5">Flags this segment decided · 24 h</h3>
+  {% if s.decides %}<table class="t mt2"><tr><th>flag</th><th style="width:28%">value</th><th class="right" style="width:22%">identities</th></tr>
+  {% for f in s.decides %}<tr><td><a href="/flags/{{ f.feature }}?env={{ env }}">{{ f.feature }}</a></td><td><code>{{ f.value }}</code></td><td class="right mono">{{ f.n }}</td></tr>{% endfor %}</table>
+  {% else %}<p class="muted small mt2">No flag was decided by this segment in the last 24 hours. It may be configured but never reached.</p>{% endif %}
+
+  <h3 class="mt5">Matching identities</h3>
+  <div class="row wrap gap-sm mt2">{% for i in s.identities[:40] %}<a class="chip" href="/identity/{{ i }}?env={{ env }}">{{ i }}</a>{% else %}<span class="muted small">nobody matches these rules right now</span>{% endfor %}</div>
+  {% if s.identities|length > 40 %}<p class="xs dim mt2">first 40 of {{ s.identities|length }}</p>{% endif %}
+</div>
