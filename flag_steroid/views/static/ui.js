@@ -51,9 +51,26 @@
   let t; KQ && KQ.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => fetch('/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: KQ.value, env: env() }) }).then(r => r.json()).then(d => { KR.innerHTML = items(d) || '<span class="muted">no matches — press Enter to ask</span>'; }), 150); });
   KQ && KQ.addEventListener('keydown', e => { if (e.key === 'Enter') { KR.innerHTML = '<span class="muted">asking…</span>'; ask(KQ.value); } });
   // boot
+  // intro splash: plays /static/lottie/intro.json once on first load or hard refresh (decided in <head> so there is no flash). Navy outline layers are recoloured to the theme before load.
+  function intro() {
+    const box = document.getElementById('intro'), el = document.getElementById('intro-l'); if (!box || !H.dataset.intro) return;
+    const done = () => { if (box.classList.contains('out')) return; box.classList.add('out'); try { sessionStorage.setItem('intro', '1'); } catch (e) {} setTimeout(() => { delete H.dataset.intro; box.remove(); }, 400); };
+    const fail = setTimeout(done, 4000);
+    const swap = { '0e1117': themeNow() === 'light' ? cssVar('--text') : cssVar('--bg'), '151922': cssVar('--surface') }; // dark: #0E1117/#151922, light: #14171F/#FFFFFF (spec)
+    const hex = c => '#' + c.slice(0, 3).map(x => Math.round(x * 255).toString(16).padStart(2, '0')).join('');
+    const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+    const recolor = o => { if (Array.isArray(o)) o.forEach(recolor); else if (o && typeof o === 'object') { if ((o.ty === 'fl' || o.ty === 'st') && o.c && Array.isArray(o.c.k) && typeof o.c.k[0] === 'number') { const h = hex(o.c.k).slice(1); if (swap[h]) o.c.k = [...rgb(swap[h]), o.c.k[3] ?? 1]; } Object.values(o).forEach(recolor); } };
+    const load = () => new Promise(r => { if (window.lottie) return r(); const s = document.createElement('script'); s.src = '/static/vendor/lottie_light.min.js'; s.onload = r; s.onerror = r; document.head.appendChild(s); });
+    Promise.all([fetch('/static/lottie/intro.json').then(r => r.json()), load()]).then(([data]) => {
+      if (!window.lottie) return done(); recolor(data.layers); recolor(data.assets || []);
+      const a = lottie.loadAnimation({ container: el, renderer: 'svg', loop: false, autoplay: true, animationData: data });
+      a.addEventListener('complete', () => { clearTimeout(fail); done(); }); a.addEventListener('data_failed', done);
+    }).catch(done);
+    box.addEventListener('click', done);
+  }
   function boot(root) { reveal(root); counters(root); lotties(root); }
   applyThemeUI();
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot()); else boot();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot()); else boot(); intro();
   document.body.addEventListener('htmx:afterSwap', e => boot(e.target));
   window.steroidUI = { boot, themeNow };
 })();

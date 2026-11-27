@@ -2,9 +2,9 @@
 {% macro donut(parts, colors, size=84) -%}{% set r = 32 %}{% set c = 2 * 3.14159 * r %}{% set ns = namespace(off=0) %}{% set tot = parts|sum(attribute=1) or 1 %}
 <svg viewBox="0 0 {{ size }} {{ size }}" width="{{ size }}" height="{{ size }}" class="donut">{% for v, n, pct in parts %}{% set seg = c * n / tot %}
 <circle r="{{ r }}" cx="{{ size/2 }}" cy="{{ size/2 }}" fill="none" stroke="{{ colors[v] }}" stroke-width="12" stroke-dasharray="{{ seg }} {{ c }}" stroke-dashoffset="{{ -ns.off }}" transform="rotate(-90 {{ size/2 }} {{ size/2 }})"><title>{{ v }}: {{ n }} identities ({{ pct }} %)</title></circle>{% set ns.off = ns.off + seg %}{% endfor %}
-<text x="50%" y="50%" dy="4" text-anchor="middle" fill="#e6e9ef" font-size="12" font-weight="700" font-family="ui-monospace, Menlo, monospace">{{ parts[0][2] if parts else 0 }}%</text></svg>
+<text x="50%" y="50%" dy="4" text-anchor="middle" fill="var(--fg)" font-size="12" font-weight="700" font-family="ui-monospace, Menlo, monospace">{{ parts[0][2] if parts else 0 }}%</text></svg>
 {%- endmacro %}
-{% macro spark(series, color='#ffb020', w=120, h=28) -%}{% set mx = series|max if series else 1 %}{% set n = series|length %}
+{% macro spark(series, color='var(--accent)', w=120, h=28) -%}{% set mx = series|max if series else 1 %}{% set n = series|length %}
 <svg viewBox="0 0 {{ w }} {{ h }}" width="{{ w }}" height="{{ h }}" class="spark" preserveAspectRatio="none">{% if n > 1 %}<polyline fill="none" stroke="{{ color }}" stroke-width="1.5" points="{% for v in series %}{{ (loop.index0 * w / (n - 1))|round(1) }},{{ (h - 2 - (v / (mx or 1)) * (h - 4))|round(1) }} {% endfor %}"/>{% endif %}</svg>
 {%- endmacro %}
 {% macro hbar(parts, colors, total) -%}

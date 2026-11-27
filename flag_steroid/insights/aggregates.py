@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from .. import db, stats
 
 MIN_DEBT_DAYS = int(__import__("os").environ.get("STEROID_DEBT_MIN_DAYS", "7"))  # days of one-value evidence before REMOVE; the compose demo sets 0
-PALETTE = ["#ffb020", "#58a6ff", "#d2a8ff", "#2dd4bf", "#f472b6", "#a3e635", "#fb923c", "#8b94a3"]
+PALETTE = ["var(--amber)", "var(--purple-soft)", "var(--info)", "var(--ok)", "var(--err)", "var(--teal)", "var(--pink)", "var(--muted)"]  # CSS tokens; charts.js resolves them per theme
 KIND_SQL = ("case when f->>'identity' is not null or coalesce(f->>'reason','') like 'IDENTITY%' then 'override' "
             "when coalesce(f->>'reason','') like 'TARGETING_MATCH%' or (f->>'reason' is null and f->>'feature_segment' is not null) then 'segment' "
             "when coalesce(f->>'reason','') like 'SPLIT%' or (f->>'reason' is null and f->>'percentage_allocation' is not null) then 'split' else 'default' end")

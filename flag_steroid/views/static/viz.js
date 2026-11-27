@@ -4,7 +4,7 @@
   const v = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   const T = () => ({ fg: v('--fg'), muted: v('--muted'), dim: v('--dim'), line: v('--line'), surface: v('--surface'), accent: v('--accent'), ok: v('--ok'), warn: v('--warn'), fail: v('--fail'), blue: v('--blue'), violet: v('--violet'), teal: v('--teal'), pink: v('--pink') });
   const mono = 'ui-monospace, Menlo, monospace';
-  const base = t => ({ animationDuration: 600, textStyle: { color: t.fg, fontFamily: 'ui-sans-serif, system-ui, sans-serif' }, tooltip: { backgroundColor: t.surface, borderColor: t.line, textStyle: { color: t.fg, fontSize: 12 }, extraCssText: 'box-shadow:0 8px 24px -8px rgba(0,0,0,.4);border-radius:6px' } });
+  const base = t => ({ animationDuration: 600, textStyle: { color: t.fg, fontFamily: 'ui-sans-serif, system-ui, sans-serif' }, tooltip: { backgroundColor: t.surface, borderColor: t.line, textStyle: { color: t.fg, fontSize: 12 }, extraCssText: 'box-shadow:' + v('--shadow-2') + ';border-radius:6px' } });
   const kinds = {
     sankey(cfg, t) {
       const pal = { match: t.accent, kept: t.ok, gained: t.blue, lost: t.fail, untouched: t.dim, 'no match': t.dim };

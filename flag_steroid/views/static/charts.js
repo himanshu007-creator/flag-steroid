@@ -1,11 +1,12 @@
 // uPlot wrappers. Each <script type="application/json" data-chart="ID"> holds {x:[unix s], series:[{label,color,data}], marks:[{t,label}], height, stacked}
 (function () {
   const cv = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const col = c => c && c.startsWith('var(') ? cv(c.slice(4, -1)) : c; // series colours arrive as CSS tokens
   const live = [];
   function stack(data) { const out = [data[0]]; let acc = new Array(data[0].length).fill(0); for (let i = 1; i < data.length; i++) { acc = acc.map((a, j) => a + (data[i][j] || 0)); out.push(acc); } return out; }
   function area(el, cfg) {
     const raw = [cfg.x, ...cfg.series.map(s => s.data)], labels = cfg.series.map(s => s.label);
-    const series = [{}, ...cfg.series.map(s => ({ label: s.label, stroke: s.color, fill: s.color + '38', width: 1.5, points: { show: false } }))];
+    const series = [{}, ...cfg.series.map(s => ({ label: s.label, stroke: col(s.color), fill: col(s.color) + '38', width: 1.5, points: { show: false } }))];
     const bands = []; for (let i = series.length - 1; i > 1; i--) bands.push({ series: [i, i - 1] });
     let tip;
     const plugin = { hooks: {

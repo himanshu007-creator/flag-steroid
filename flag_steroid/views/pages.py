@@ -253,7 +253,7 @@ async def flag(request: Request, feature: str, env: int = 0) -> HTMLResponse:
     charts = {"vals": {"x": x, "series": [{"label": v, "color": d["colors"][v], "data": d["series"][v]} for v in d["vals"]],
                          "marks": [{"t": int(c["changed_at"].timestamp()), "label": c["changed_by"]} for c in d["changes"]]},
               "kinds": {"x": x, "height": 160, "series": [{"label": k, "color": kc, "data": d["kind_series"][k]} for k, kc in
-                                                           [("default", "#5c6572"), ("segment", "#58a6ff"), ("split", "#ffb020"), ("override", "#d2a8ff")]]}}
+                                                           [("default", "var(--dim)"), ("segment", "var(--info)"), ("split", "var(--amber)"), ("override", "var(--purple-soft)")]]}}
     f = await db.fetch_one("select f.id, e.project_id, e.api_key from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e and f.name = :n", e=env, n=feature)
     return await render(request, "flag.html", envs=envs, env=env, d=d, charts=charts, page="flags", fs_link=links.feature(f["project_id"], f["api_key"], f["id"]) if f else "#")
 
