@@ -1,11 +1,28 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, empty %}{% block title %}flag-steroid · Changes{% endblock %}{% block body %}
-{{ page_head('changes', 'What changed, who did it, how risky was it?', 'audit log is a paid tier and carries no before/after; integrations get no diff (#687); no risk, no blast radius, no undo.') }}
-<div class="row between wrap" style="margin-bottom:12px"><div class="row small muted"><span class="pill ok">risk &lt; 35</span><span class="pill warn">35–59</span><span class="pill fail">≥ 60</span><span class="dim">·</span> guards: rollout surge · off-hours/unstaged · hot delete · shape change · propagation lag</div><a class="btn sm" href="/changes.csv">export CSV (SOC2 evidence)</a></div>
-{% if guards %}<div class="card" style="margin-bottom:12px"><h3>Guard events · 48 h</h3><ul class="small" style="margin:8px 0 0;padding-left:18px">{% for g in guards %}<li><span class="pill {{ 'fail' if g.severity=='FAIL' else 'warn' }}">{{ g.guard|replace('_',' ') }}</span> <span class="dim mono xs">{{ g.at|dt }}Z</span> {{ g.text|replace('*','')|replace(':rotating_light:','')|replace(':owl:','')|replace(':warning:','')|replace(':1234:','')|replace(':hourglass:','') }}</li>{% endfor %}</ul></div>{% endif %}
-{% if not rows %}{{ empty('No flag changes received yet', 'Change a flag in Flagsmith; the organisation webhook delivers FLAG_UPDATED with before and after.') }}{% endif %}
-<div class="rows">{% for c in rows %}{% set prev = loads(c.previous_state) or {} %}{% set new = loads(c.new_state) or {} %}{% set risk = loads(c.risk) if c.risk else none %}<div class="lrow change"><time>{{ c.changed_at|dt }}Z</time>
-<div><a class="mono" href="/flags/{{ c.feature }}?env={{ c.environment_id }}">{{ c.feature }}</a><div class="xs dim">{{ c.env }} · {{ c.changed_by }}</div>{% if risk %}<span class="pill {{ 'fail' if risk.band=='high' else 'warn' if risk.band=='medium' else 'ok' }}" title="{{ risk.parts }}">risk {{ risk.score }}</span> <span class="xs dim">{{ risk.why }}</span>{% endif %}</div>
-<div><code>{{ prev.get('feature_state_value') }}</code> {{ 'on' if prev.get('enabled') else 'off' }}<span class="arrow">→</span><code>{{ new.get('feature_state_value') }}</code> {{ 'on' if new.get('enabled') else 'off' }}{% if new.get('feature_segment') %} <span class="pill">segment {{ (new.feature_segment.segment or {}).name }}</span>{% endif %}
-<div class="xs dim">{{ c.event_type }} · moved {{ c.moved }} identities within 1 h</div></div>
-<div class="right">{% if c.event_type == 'FLAG_UPDATED' and not new.get('feature_segment') and not new.get('identity') and prev %}<form method="post" action="/changes/{{ c.id }}/revert" onsubmit="return confirm('Restore {{ c.feature }} in {{ c.env }} to {{ prev.get('feature_state_value') }} ({{ 'on' if prev.get('enabled') else 'off' }})?')"><button class="sm">revert</button></form>{% endif %}</div></div>{% endfor %}</div>
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, ring, tip %}{% block title %}flag-steroid · Changes{% endblock %}{% block body %}
+{% call page_head('changes', 'What changed, who did it, how risky was it?', 'audit log is a paid tier and carries no before/after; integrations get no diff (#687); no risk, no blast radius, no undo.', 'changes') %}
+<a class="btn sm" href="/changes.csv">{{ icon('download', 14) }} export CSV</a>
+{% endcall %}
+<div class="row between wrap mb3">
+  <div class="seg" id="cseg">
+    <button type="button" class="on" data-b="">all <span class="dim">{{ rows|length }}</span></button>
+    <button type="button" data-b="high">high risk</button><button type="button" data-b="medium">medium</button><button type="button" data-b="low">low</button>
+  </div>
+  <span class="row wrap gap-sm muted xs">guards {{ tip('Five incident-derived guards run on every change: rollout surge, off-hours or unstaged edit, delete of a hot flag, value shape change, and propagation lag.') }} rollout surge · off-hours · hot delete · shape change · propagation lag</span>
+</div>
+{% if guards %}<section class="card mb4"><div class="hd"><h3>Guard events · 48 h</h3><span class="xs dim">{{ guards|length }} fired</span></div>
+<div class="stack-sm">{% for g in guards %}<div class="row gap-sm"><span class="pill {{ 'fail' if g.severity=='FAIL' else 'warn' }}">{{ g.guard|replace('_',' ') }}</span><span class="dim mono xs">{{ g.at|dt }}Z</span><span class="small">{{ g.text|replace('*','')|replace(':rotating_light:','')|replace(':owl:','')|replace(':warning:','')|replace(':1234:','')|replace(':hourglass:','') }}</span></div>{% endfor %}</div></section>{% endif %}
+{% if not rows %}{{ empty('No flag changes received yet', 'Change a flag in Flagsmith; the organisation webhook delivers FLAG_UPDATED with before and after.', '/doctor', 'run doctor', 'changes') }}{% endif %}
+<div class="rows" id="crows">{% for c in rows %}{% set prev = loads(c.previous_state) or {} %}{% set new = loads(c.new_state) or {} %}{% set risk = loads(c.risk) if c.risk else none %}
+<div class="lrow change" data-band="{{ risk.band if risk else '' }}">
+  <time>{{ c.changed_at|dt }}Z</time>
+  <div><a class="mono" href="/flags/{{ c.feature }}?env={{ c.environment_id }}">{{ c.feature }}</a>
+    <div class="xs dim">{{ c.env }} · {{ c.changed_by }}</div>
+    {% if risk %}<div class="riskchip mt2" title="{{ risk.parts }}">{{ ring(risk.score, 34, 'fail' if risk.band=='high' else 'warn' if risk.band=='medium' else 'ok', risk.score) }}<span class="xs dim">{{ risk.why }}</span></div>{% endif %}</div>
+  <div><code>{{ prev.get('feature_state_value') }}</code> {{ 'on' if prev.get('enabled') else 'off' }}<span class="arrow">→</span><code>{{ new.get('feature_state_value') }}</code> {{ 'on' if new.get('enabled') else 'off' }}{% if new.get('feature_segment') %} <span class="pill">segment {{ (new.feature_segment.segment or {}).name }}</span>{% endif %}
+    <div class="xs dim mt1">{{ c.event_type }} · moved {{ c.moved }} identities within 1 h</div></div>
+  <div class="right">{% if c.event_type == 'FLAG_UPDATED' and not new.get('feature_segment') and not new.get('identity') and prev %}<form method="post" action="/changes/{{ c.id }}/revert" onsubmit="return confirm('Restore {{ c.feature }} in {{ c.env }} to {{ prev.get('feature_state_value') }} ({{ 'on' if prev.get('enabled') else 'off' }})?')"><button class="sm">{{ icon('refresh', 13) }} revert</button></form>{% endif %}</div>
+</div>{% endfor %}</div>
+<script>document.getElementById('cseg').addEventListener('click',e=>{const b=e.target.closest('button[data-b]');if(!b)return;
+  b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('#crows .change').forEach(r=>r.classList.toggle('hide',!!b.dataset.b&&r.dataset.band!==b.dataset.b))});</script>
 {% endblock %}

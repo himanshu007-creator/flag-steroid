@@ -1,6 +1,15 @@
 {% extends "base.html" %}{% from "_ui.html" import page_head, pill, empty %}{% block title %}flag-steroid · Experiments{% endblock %}{% block body %}
-{{ page_head('experiments', 'Which experiments are silently producing garbage?', 'the results page shows what survived its query. The 8 checks reproduce that query and report what it dropped.') }}
-{% if not rows %}{{ empty('No experiments synced yet', 'Sync runs every 60 s and needs EXPERIMENTATION_ENABLED on Flagsmith.', '/doctor', 'run doctor') }}{% endif %}
-<div class="grid g2">{% for r in rows %}<a class="card" href="/experiments/{{ r.id }}"><div class="row between"><h2>{{ r.name }}</h2>{{ pill(r.status) }}</div><div class="muted small" style="margin:4px 0 10px">feature <code>{{ r.feature }}</code> · {{ r.env }} · started {{ r.started_at|dt or '—' }}</div>
-<div class="row between"><span class="dots">{% for c in r.checks %}<span class="dot {{ c.status }}" title="{{ c.name }}: {{ c.status }}"></span>{% else %}{% for _ in range(8) %}<span class="dot none"></span>{% endfor %}{% endfor %}</span>{% if r.last_status %}{{ pill(r.last_status) }} <span class="dim xs">{{ r.last_run|ts }}Z</span>{% else %}<span class="dim xs">never checked · opens and runs</span>{% endif %}</div></a>{% endfor %}</div>
+{{ page_head('experiments', 'Which experiments are silently producing garbage?', 'the results page shows what survived its query. The 8 checks reproduce that query and report what it dropped.', 'experiments') }}
+{% if not rows %}{{ empty('No experiments synced yet', 'Sync runs every 60 s and needs EXPERIMENTATION_ENABLED on Flagsmith.', '/doctor', 'run doctor', 'experiments', 'experiment-check') }}{% endif %}
+<div class="grid g2">{% for r in rows %}
+{% set f = r.checks|selectattr('status','equalto','FAIL')|list|length %}{% set w = r.checks|selectattr('status','equalto','WARN')|list|length %}
+<a class="card" href="/experiments/{{ r.id }}">
+  <div class="row between"><h2>{{ r.name }}</h2>{{ pill(r.status) }}</div>
+  <div class="muted small mt1">feature <code>{{ r.feature }}</code> · {{ r.env }} · started {{ r.started_at|dt or '—' }}</div>
+  <div class="row between mt4">
+    <span class="dots" title="8 checks">{% for c in r.checks %}<span class="dot {{ c.status }}" title="{{ c.name|replace('_',' ') }}: {{ c.status }}"></span>{% else %}{% for _ in range(8) %}<span class="dot none"></span>{% endfor %}{% endfor %}</span>
+    {% if r.last_status %}<span class="row gap-sm">{% if f %}<span class="pill fail">{{ f }} failing</span>{% endif %}{% if w %}<span class="pill warn">{{ w }} warning</span>{% endif %}{% if not f and not w %}<span class="pill ok">all clear</span>{% endif %}<span class="dim xs">{{ r.last_run|ts }}Z</span></span>
+    {% else %}<span class="dim xs">never checked · opens and runs</span>{% endif %}
+  </div>
+</a>{% endfor %}</div>
 {% endblock %}

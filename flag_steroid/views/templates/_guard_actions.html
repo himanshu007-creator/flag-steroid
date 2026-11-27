@@ -1,0 +1,9 @@
+{# Step 3 of the guardrail wizard. Rendered inline and swapped in by the test-alert button. #}
+<div id="gactions">{% if not actions %}
+<div class="empty"><div class="lottie" data-lottie="/static/lottie/waiting-radar.json" style="height:150px;width:210px"><div class="fallback picto">{{ icon('bell', 24) }}</div></div><b>No alert has reached the kill-switch yet</b><p class="small">Send a test alert in step 2 and it appears here, as a dry run.</p></div>
+{% else %}<div class="rows">{% for a in actions %}
+<div class="lrow"><time>{{ a.at|dt }}Z</time>
+  <div><span class="row gap-sm">{{ icon('x', 14) if 'disabled' in a.result else (icon('play', 14) if 'dry-run' in a.result else icon('warn', 14)) }}<b class="mono">{{ a.feature }}</b></span><div class="xs dim">via {{ a.source }}</div></div>
+  <div>{% if 'disabled' in a.result %}<span class="pill fail">{{ a.result }}</span>{% elif 'dry-run' in a.result %}<span class="pill warn">{{ a.result }}</span>{% else %}<span class="pill">{{ a.result }}</span>{% endif %}
+    <div class="xs dim mt1">{{ a.alert }}</div></div>
+</div>{% endfor %}</div>{% endif %}</div>

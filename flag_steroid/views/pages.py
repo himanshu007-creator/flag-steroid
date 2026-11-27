@@ -231,10 +231,27 @@ async def settings_page(request: Request) -> HTMLResponse:
 
     s = cfg()
     meta = {r["key"]: r["value"] for r in await db.fetch_all("select key, value from steroid_meta")}
-    info = {"flagsmith api": s.flagsmith_api_url, "steroid public url": s.steroid_public_url, "auth": "master api key" if s.flagsmith_master_api_key else ("demo token" if s.credentials().get("token") else "none"),
-            "flagsmith db": "configured" if s.flagsmith_database_url else "not set", "slack target": "set" if (meta.get("slack_webhook_url") or __import__("os").environ.get("STEROID_SLACK_WEBHOOK_URL")) else "none",
-            "last sync": meta.get("last_sync", "never"), "ingest queue": writer.queue.qsize(), "identity retention days": s.steroid_identity_retention_days}
-    return await render(request, "settings.html", envs=await _envs(), info=info, page="settings")
+    import os
+
+    info = {"ingest queue": writer.queue.qsize(), "identity retention days": s.steroid_identity_retention_days, "version": VERSION}
+    # Connection card: one row per thing a self-hoster has to point at their own Flagsmith. Never shows a secret, only whether it is set.
+    conn = [
+        {"label": "Flagsmith API", "env": "FLAGSMITH_API_URL", "value": s.flagsmith_api_url, "ok": bool(s.flagsmith_api_url),
+         "hint": "where steroid reads flags, segments and experiments from"},
+        {"label": "Admin auth", "env": "FLAGSMITH_MASTER_API_KEY", "value": "master API key set" if s.flagsmith_master_api_key else ("demo token" if s.credentials().get("token") else "not set"),
+         "ok": bool(s.flagsmith_master_api_key or s.credentials().get("token")), "hint": "needed to sync, revert and arm the kill-switch"},
+        {"label": "Flagsmith UI", "env": "FLAGSMITH_UI_URL", "value": links.ui() or "not set", "ok": bool(links.ui()), "hint": "target of every \u201copen in Flagsmith\u201d link"},
+        {"label": "Public URL of steroid", "env": "STEROID_PUBLIC_URL", "value": s.steroid_public_url, "ok": bool(s.steroid_public_url),
+         "hint": "what Flagsmith posts webhooks to, and the guardrail URL you hand your alerting"},
+        {"label": "Flagsmith database", "env": "FLAGSMITH_DATABASE_URL", "value": "connected" if s.flagsmith_database_url else "not set",
+         "ok": bool(s.flagsmith_database_url), "hint": "optional; without it experiment results and the events table cannot be reconciled"},
+        {"label": "Webhook secret", "env": "STEROID_WEBHOOK_SECRET", "value": "set" if s.webhook_secret else "not set", "ok": bool(s.webhook_secret),
+         "hint": "signature flag-steroid verifies on every incoming webhook"},
+        {"label": "Slack target", "env": "STEROID_SLACK_WEBHOOK_URL", "value": "set" if (meta.get("slack_webhook_url") or os.environ.get("STEROID_SLACK_WEBHOOK_URL")) else "none",
+         "ok": bool(meta.get("slack_webhook_url") or os.environ.get("STEROID_SLACK_WEBHOOK_URL")), "hint": "where change, guard and risk notices are posted"},
+        {"label": "Last sync", "env": "", "value": meta.get("last_sync", "never"), "ok": meta.get("last_sync") is not None, "hint": "org, projects, environments, flags and experiments; runs every 60 s"},
+    ]
+    return await render(request, "settings.html", envs=await _envs(), info=info, conn=conn, page="settings")
 
 
 @router.get("/flags", response_class=HTMLResponse)

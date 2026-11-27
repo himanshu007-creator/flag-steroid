@@ -1,15 +1,44 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head %}{% block title %}flag-steroid · Settings{% endblock %}{% block body %}
-{{ page_head('settings', 'Keys and instance facts', '') }}
-<div class="cols eq"><div class="card"><h3>AI · bring your own key</h3><p class="muted small" style="margin:8px 0 12px">Stays in this browser tab (sessionStorage), sent per request as a header, never stored or logged. Without a key every AI control shows its deterministic twin.</p>
-<div class="grid" style="gap:8px"><label class="small muted">provider<br><select id="ai_provider" style="width:100%"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="compatible">OpenAI-compatible (Ollama, OpenRouter, vLLM)</option></select></label>
-<label class="small muted">model<br><input id="ai_model" style="width:100%" placeholder="default: claude-haiku-5-5 / gpt-6-luna / llama3.1"></label>
-<label class="small muted">base URL (compatible only)<br><input id="ai_base" style="width:100%" placeholder="http://host.docker.internal:11434/v1"></label>
-<label class="small muted">key<br><input id="ai_key" type="password" style="width:100%" placeholder="sk-…"></label></div>
-<div class="row wrap" style="margin-top:12px"><button class="primary" onclick="saveAI()">save in this tab</button><button onclick="validateAI()">validate</button><button class="ghost" onclick="clearAI()">forget</button><span id="ai_status" class="muted small"></span></div></div>
-<div class="card"><h3>Instance</h3><table class="t" style="margin-top:8px">{% for k, v in info.items() %}<tr><td class="muted">{{ k }}</td><td><code>{{ v }}</code></td></tr>{% endfor %}</table></div></div>
+{% extends "base.html" %}{% from "_ui.html" import page_head, tip %}{% block title %}flag-steroid · Settings{% endblock %}{% block body %}
+{% call page_head('settings', 'Connection, AI key and appearance', '', 'settings') %}<a class="btn sm" href="/doctor">{{ icon('doctor', 14) }} run doctor</a>{% endcall %}
+
+<section class="card">
+  <div class="hd"><h3>Connection to your Flagsmith</h3><span class="xs dim">set as environment variables on the container · see <code>setup.md</code> {{ tip('Secrets are never shown here, only whether they are set. Change them in the environment and restart the container.') }}</span></div>
+  <table class="t">
+    <tr><th>what</th><th>value</th><th>environment variable</th></tr>
+    {% for c in conn %}<tr>
+      <td><span class="row gap-sm"><span class="dot {{ 'PASS' if c.ok else 'none' }}"></span><b>{{ c.label }}</b></span><div class="xs dim">{{ c.hint }}</div></td>
+      <td><code>{{ c.value }}</code></td>
+      <td>{% if c.env %}<code class="dim">{{ c.env }}</code>{% else %}<span class="dim xs">read from the database</span>{% endif %}</td>
+    </tr>{% endfor %}
+  </table>
+</section>
+
+<section class="cols eq mt4">
+<div class="card"><h3>Appearance</h3><p class="muted small mt2">Follows your system by default. Charts and icons re-theme without a reload.</p>
+  <div class="seg mt3" id="themeseg">
+    <button type="button" onclick="setTheme('system');markTheme()" data-t="system">system</button>
+    <button type="button" onclick="setTheme('dark');markTheme()" data-t="dark">dark</button>
+    <button type="button" onclick="setTheme('light');markTheme()" data-t="light">light</button>
+  </div>
+  <p class="xs dim mt3">The intro animation plays once per browser session. Reduced-motion settings are respected everywhere.</p>
+</div>
+
+<div class="card"><h3>AI · bring your own key</h3><p class="muted small mt2">Stays in this browser tab (sessionStorage), sent per request as a header, never stored or logged. Without a key every AI control shows its deterministic twin.</p>
+  <div class="stack mt3">
+    <label class="small muted">provider<select id="ai_provider" class="w100"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="compatible">OpenAI-compatible (Ollama, OpenRouter, vLLM)</option></select></label>
+    <label class="small muted">model<input id="ai_model" class="w100" placeholder="default: claude-haiku-5-5 / gpt-6-luna / llama3.1"></label>
+    <label class="small muted">base URL (compatible only)<input id="ai_base" class="w100" placeholder="http://host.docker.internal:11434/v1"></label>
+    <label class="small muted">key<input id="ai_key" type="password" class="w100" placeholder="sk-…"></label>
+  </div>
+  <div class="row wrap gap-sm mt3"><button class="primary sm" onclick="saveAI()">{{ icon('check', 14) }} save in this tab</button><button class="sm" onclick="validateAI()">validate</button><button class="ghost sm" onclick="clearAI()">forget</button><span id="ai_status" class="muted small"></span></div>
+</div>
+</section>
+
+<section class="card mt4"><h3>Instance</h3><table class="t mt2">{% for k, v in info.items() %}<tr><td class="muted">{{ k }}</td><td><code>{{ v }}</code></td></tr>{% endfor %}</table></section>
 <script>
-function loadAI(){for(const k of ['provider','model','base','key']){document.getElementById('ai_'+k).value=sessionStorage.getItem('ai_'+k)||''}}
+function markTheme(){const t=localStorage.getItem('theme')||'system';document.querySelectorAll('#themeseg button').forEach(b=>b.classList.toggle('on',b.dataset.t===(t||'system')))}
+function loadAI(){for(const k of ['provider','model','base','key']){const v=sessionStorage.getItem('ai_'+k);if(v)document.getElementById('ai_'+k).value=v}}
 function saveAI(){for(const k of ['provider','model','base','key']){sessionStorage.setItem('ai_'+k,document.getElementById('ai_'+k).value)};document.getElementById('ai_status').textContent='saved in this tab'}
 function clearAI(){for(const k of ['provider','model','base','key'])sessionStorage.removeItem('ai_'+k);loadAI();document.getElementById('ai_status').textContent='forgotten'}
 async function validateAI(){saveAI();const r=await fetch('/ai/validate-key',{method:'POST',headers:aiHeaders()});const d=await r.json();document.getElementById('ai_status').textContent=d.ok?('✓ '+d.model+' replied "'+d.reply+'"'):('✗ '+d.error)}
-loadAI();</script>{% endblock %}
+loadAI();markTheme();</script>{% endblock %}

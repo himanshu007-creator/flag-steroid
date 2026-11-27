@@ -1,0 +1,8 @@
+{% extends "base.html" %}{% block title %}flag-steroid · not found{% endblock %}{% block crumb %}Not found{% endblock %}{% block body %}
+<section class="card center" style="max-width:560px;margin:var(--s7) auto;padding:var(--s7) var(--s5)">
+  <div class="lottie" data-lottie="/static/lottie/lost-flag.json" style="height:200px;width:260px;margin:0 auto"><div class="fallback picto">{{ icon('flags', 24) }}</div></div>
+  <h1 class="mt4">That page does not exist</h1>
+  <p class="muted mt2">The link may be stale, or the flag, identity or experiment it pointed at is no longer synced.</p>
+  <div class="row wrap gap-sm mt5" style="justify-content:center"><a class="btn primary" href="/overview">{{ icon('overview', 15) }} overview</a><a class="btn" href="/flags">{{ icon('flags', 15) }} flags</a><a class="btn ghost" href="/doctor">{{ icon('doctor', 15) }} doctor</a></div>
+</section>
+{% endblock %}

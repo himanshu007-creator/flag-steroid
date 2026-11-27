@@ -18,8 +18,8 @@
       const cols = [t.accent, t.blue, t.violet, t.teal, t.pink];
       return { ...base(t), tooltip: { ...base(t).tooltip, trigger: 'item', formatter: p => p.name + ': <b>' + p.value + '</b>' }, legend: { bottom: 0, textStyle: { color: t.muted, fontSize: 11 } },
         series: cfg.groups.map((g, i) => ({ type: 'funnel', name: g.name, left: (i * 100 / cfg.groups.length) + '%', width: (100 / cfg.groups.length - 4) + '%', top: 10, bottom: 30, sort: 'descending', gap: 2, minSize: '12%',
-          label: { color: t.fg, fontSize: 11, position: 'inside', formatter: p => p.name === 'exposed' ? p.value : p.value + ' · ' + g.rate }, itemStyle: { borderWidth: 0 },
-          data: [{ name: 'exposed', value: g.exposed, itemStyle: { color: cols[i % cols.length] } }, { name: 'converted', value: g.converted, itemStyle: { color: cols[i % cols.length] + '99' } }] })) };
+          label: { color: v('--accent-ink'), fontWeight: 600, fontSize: 11, position: 'inside', formatter: p => p.name === 'exposed' ? p.value : p.value + ' · ' + g.rate }, itemStyle: { borderWidth: 0 },
+          data: [{ name: 'exposed', value: g.exposed, itemStyle: { color: cols[i % cols.length] } }, { name: 'converted', value: g.converted, itemStyle: { color: cols[i % cols.length], opacity: .62 } }] })) };
     },
     gauge(cfg, t) {
       const c = cfg.value >= 70 ? t.fail : cfg.value >= 40 ? t.warn : t.ok;

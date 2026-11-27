@@ -54,12 +54,13 @@ def parse(payload: dict) -> list[dict]:
     return out
 
 
-async def act(hit: dict) -> dict:
-    """Disable the flag in every armed environment (or the one named). Dry-run unless the arm row says otherwise."""
+async def act(hit: dict, force_dry: bool = False) -> dict:
+    """Disable the flag in every armed environment (or the one named). Dry-run unless the arm row says otherwise; force_dry is the page's test button."""
     envs = await db.fetch_all("select a.feature, a.environment_id, a.dry_run, e.api_key, e.name from guard_arm a join fs_environment e on e.id = a.environment_id "
                               "where a.armed and a.feature = :f and (cast(:env as text) is null or e.api_key = :env or e.name = :env)", f=hit["feature"], env=hit.get("environment"))
     results = []
     for a in envs:
+        dry = a["dry_run"] or force_dry
         before, result = None, "dry-run: would disable"
         api = Flagsmith()
         try:
@@ -68,7 +69,7 @@ async def act(hit: dict) -> dict:
                 states = await api.list(f"/environments/{a['api_key']}/featurestates/", feature=feat["id"])
                 fs = next((s for s in states if s.get("feature_segment") is None and s.get("identity") is None), None)
                 before = {"enabled": fs.get("enabled"), "feature_state_value": fs.get("feature_state_value")} if fs else None
-                if fs and not a["dry_run"]:
+                if fs and not dry:
                     r = await api.c.patch(f"/environments/{a['api_key']}/featurestates/{fs['id']}/", json={"enabled": False})
                     result = f"disabled ({r.status_code})" if r.status_code < 300 else f"disable failed ({r.status_code} {r.text[:100]})"
                 elif not fs:
@@ -78,9 +79,9 @@ async def act(hit: dict) -> dict:
         finally:
             await api.aclose()
         await db.execute("insert into guard_action (at, source, feature, environment_id, alert, dry_run, result, before_state) values (now(), :s, :f, :e, :a, :d, :r, cast(:b as jsonb))",
-                         s=hit["source"], f=a["feature"], e=a["environment_id"], a=hit["alert"], d=a["dry_run"], r=result, b=json.dumps(before))
+                         s=hit["source"], f=a["feature"], e=a["environment_id"], a=hit["alert"], d=dry, r=result, b=json.dumps(before))
         await slack.post({"text": f":rotating_light: guardrail · {hit['alert']} → `{a['feature']}` in {a['name']}: {result}" + (f" (was {before})" if before else "")})
-        results.append({"feature": a["feature"], "environment": a["name"], "dry_run": a["dry_run"], "result": result, "before": before})
+        results.append({"feature": a["feature"], "environment": a["name"], "dry_run": dry, "result": result, "before": before})
     if not envs:
         await db.execute("insert into guard_action (at, source, feature, environment_id, alert, dry_run, result) values (now(), :s, :f, null, :a, true, 'ignored: flag not armed')",
                          s=hit["source"], f=hit["feature"], a=hit["alert"])
@@ -93,6 +94,18 @@ async def arm(feature: str = Form(...), environment_id: int = Form(...), armed: 
     await db.execute("insert into guard_arm (feature, environment_id, armed, dry_run) values (:f, :e, :a, :d) on conflict (feature, environment_id) do update set armed = excluded.armed, dry_run = excluded.dry_run",
                      f=feature, e=environment_id, a=armed == "on", d=dry_run == "on")
     return RedirectResponse("/guard", status_code=303)
+
+
+@router.post("/guard/test", response_class=HTMLResponse)
+async def guard_test(request: Request, feature: str = Form(...)) -> HTMLResponse:
+    """Step 2's 'send test alert': runs the real pipeline against a sample payload, always dry-run, and returns the step-3 timeline."""
+    from ..views.pages import T
+
+    for hit in parse({"alerts": [{"status": "firing", "labels": {"alertname": "SteroidTestAlert", "flagsmith_feature": feature},
+                                  "annotations": {"summary": "test alert sent from the flag-steroid Guardrail page"}}]}):
+        await act(hit, force_dry=True)
+    actions = await db.fetch_all("select * from guard_action order by at desc limit 20")
+    return HTMLResponse(T.get_template("_guard_actions.html").render(actions=actions))
 
 
 @router.post("/guard/{tok}")

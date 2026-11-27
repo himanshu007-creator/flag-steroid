@@ -1,17 +1,38 @@
-{% extends "base.html" %}{% from "_ui.html" import stat %}{% block title %}flag-steroid · Overview{% endblock %}{% block body %}
-<div class="hero"><div class="eyebrow">flag-steroid · overview</div><h1>Your Flagsmith, with receipts.</h1><p>Every evaluation, with the reason. Every experiment, checked. One container next to your self-hosted Flagsmith.</p></div>
-<section class="grid g4">{{ stat(s.evals, 'evaluations · 24 h', 'identity webhook, remote eval') }}{{ stat(s.identities, 'identities seen · 24 h') }}{{ stat(s.flips, 'value flips explained · 24 h', 'trait · config · override · experiment') }}{{ stat(s.failing, 'experiments failing checks', s.exps ~ ' experiment(s) synced') }}</section>
-<section class="grid g2">
-<a class="card pillar" href="/live"><div class="glyph">▶</div><h2>Live: what is Flagsmith serving right now?</h2><p>Every identity evaluation as it happens, each flag with the reason Flagsmith chose it.</p><div class="vs">Stock Flagsmith: the webhook fires and the payload is gone.</div></a>
-<a class="card pillar" href="/identities"><div class="glyph">⟲</div><h2>Identities: what did this user get, and why did it flip?</h2><p>Replay any user at any time. Each change is attributed to a trait, a config change (linked to the audit entry), an override or an experiment.</p><div class="vs">Stock Flagsmith: no per-identity history, no cause.</div></a>
-<a class="card pillar" href="/experiments"><div class="glyph">8</div><h2>Experiments: which results are silently garbage?</h2><p>8 checks that reproduce Flagsmith's results query, then report what it dropped: wrong-case events, orphan conversions, unkeyed variants, stuck overrides, split drift.</p><div class="vs">Stock Flagsmith: the results page shows the survivors only.</div></a>
-<a class="card pillar" href="/guard"><div class="glyph">⏻</div><h2>Guardrail &amp; Doctor: is it wired, and can an alert hit the kill-switch?</h2><p><code>steroid bootstrap</code> wires webhooks and warehouse; <code>steroid doctor</code> proves they flow; an Alertmanager, Grafana or Sentry alert can disable an armed flag.</p><div class="vs">Stock Flagsmith: webhooks reject private URLs; no auto-rollback on OSS.</div></a>
+{% extends "base.html" %}{% from "_ui.html" import stat, ring, tip %}{% block title %}flag-steroid · Overview{% endblock %}{% block body %}
+<div class="page-head"><div class="picto">{{ icon('overview', 24) }}</div><div class="txt"><div class="eyebrow">flag-steroid · overview</div><h1>Your Flagsmith, with receipts.</h1><p class="vs">Every evaluation with the reason. Every experiment checked. One container next to your self-hosted Flagsmith.</p></div>
+<div class="actions"><a class="btn sm" href="/live">{{ icon('live', 14) }} watch live</a><a class="btn primary sm" href="/flags?env={{ env }}">{{ icon('flags', 14) }} open flags</a></div></div>
+
+<section class="grid g4">
+  {{ stat(s.evals, 'evaluations · 24 h', 'identity webhook, remote eval') }}
+  {{ stat(s.identities, 'identities seen · 24 h') }}
+  {{ stat(s.flips, 'value flips explained · 24 h', 'trait · config · override · experiment') }}
+  {{ stat(s.failing, 'experiments failing checks', s.exps ~ ' experiment(s) synced') }}
 </section>
-<section class="cols"><div class="card"><h3>Stack status</h3><div class="rows" style="margin-top:10px">{% for r in stack_rows %}<div class="row between"><span class="row"><span class="dot {{ r.status }}"></span>{{ r.name }}</span><span class="muted small">{{ r.detail[:70] }}</span></div>{% endfor %}</div><div class="small muted" style="margin-top:10px"><a href="/doctor">full doctor →</a> · <code>steroid doctor</code> gives the same rows in the terminal</div></div>
-<div class="card"><h3>Shortcuts</h3><div class="rows" style="margin-top:10px">
-<div class="row between"><span>Check an experiment</span><code>steroid check 1 --json</code></div>
-<div class="row between"><span>Replay an identity</span><code>steroid identity ana</code></div>
-<div class="row between"><span>Share a why-card</span><code>steroid why --identifier ana --feature dark_mode</code></div>
-<div class="row between"><span>Search or ask</span><kbd>⌘K</kbd></div></div>
-<div class="small muted" style="margin-top:10px">Flagsmith UI: <a href="{{ fs_ui }}">{{ fs_ui }}</a></div></div></section>
+
+{% set ok = stack_rows|selectattr('status','equalto','PASS')|list %}
+<section class="cols mt4">
+  <div class="card"><div class="hd"><h3>Stack status</h3><a class="xs" href="/doctor">full doctor →</a></div>
+    <div class="kpi mb4">{{ ring((100 * ok|length / stack_rows|length) if stack_rows else 0, 64, 'ok' if ok|length == stack_rows|length else 'warn') }}
+      <div class="stat"><div class="v" style="font-size:20px">{{ ok|length }} of {{ stack_rows|length }} wired</div><div class="l">webhooks, task processor and warehouse</div></div></div>
+    <div class="stack-sm">{% for r in stack_rows %}<div class="row between"><span class="row gap-sm">{{ icon('check' if r.status=='PASS' else 'warn' if r.status=='WARN' else 'x', 14) }}{{ r.name }}</span><span class="muted xs right">{{ r.detail[:64] }}</span></div>{% endfor %}</div>
+    <p class="xs dim mt3"><code>steroid doctor</code> gives the same rows in the terminal.</p>
+  </div>
+  <div class="card"><div class="hd"><h3>Shortcuts</h3><span class="xs dim">CLI and keyboard</span></div>
+    <div class="stack-sm">
+      <div class="row between gap-sm"><span class="row gap-sm">{{ icon('experiments', 14) }} Check an experiment</span><code>steroid check 1 --json</code></div>
+      <div class="row between gap-sm"><span class="row gap-sm">{{ icon('identities', 14) }} Replay an identity</span><code>steroid identity ana</code></div>
+      <div class="row between gap-sm"><span class="row gap-sm">{{ icon('external', 14) }} Share a why-card</span><code>steroid why --identifier ana</code></div>
+      <div class="row between gap-sm"><span class="row gap-sm">{{ icon('search', 14) }} Search or ask</span><kbd>⌘K</kbd></div>
+    </div>
+    <p class="xs dim mt3">Flagsmith UI: <a class="fs" href="{{ fs_ui }}">{{ fs_ui }}</a></p>
+  </div>
+</section>
+
+<h3 class="mt5 mb3">Four questions stock Flagsmith cannot answer {{ tip('Each card is a page in this app, built only from webhooks and the Admin API your self-hosted Flagsmith already exposes.') }}</h3>
+<section class="grid g2">
+  <a class="card pillar" href="/live"><div class="glyph">{{ icon('live', 18) }}</div><h2>What is Flagsmith serving right now?</h2><p>Every identity evaluation as it happens, each flag with the reason Flagsmith chose it.</p><div class="vs">Stock Flagsmith: the webhook fires and the payload is gone.</div></a>
+  <a class="card pillar" href="/identities"><div class="glyph">{{ icon('identities', 18) }}</div><h2>What did this user get, and why did it flip?</h2><p>Replay any user at any time. Each change is attributed to a trait, a config change, an override or an experiment.</p><div class="vs">Stock Flagsmith: no per-identity history, no cause.</div></a>
+  <a class="card pillar" href="/experiments"><div class="glyph">{{ icon('experiments', 18) }}</div><h2>Which experiment results are silently garbage?</h2><p>Eight checks reproduce Flagsmith's results query, then report what it dropped: wrong-case events, orphan conversions, unkeyed variants, stuck overrides, split drift.</p><div class="vs">Stock Flagsmith: the results page shows the survivors only.</div></a>
+  <a class="card pillar" href="/guard"><div class="glyph">{{ icon('guard', 18) }}</div><h2>Can an alert hit the kill-switch?</h2><p>An Alertmanager, Grafana or Sentry alert can disable an armed flag, with a dry-run mode and a receipt in Slack.</p><div class="vs">Stock Flagsmith: no auto-rollback on OSS.</div></a>
+</section>
 {% endblock %}

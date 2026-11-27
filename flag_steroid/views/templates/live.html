@@ -1,7 +1,11 @@
 {% extends "base.html" %}{% from "_ui.html" import page_head, empty %}{% block title %}flag-steroid · Live{% endblock %}{% block body %}
-{{ page_head('live', 'What is Flagsmith serving right now, and why?', 'the identity webhook fires on every remote evaluation; nothing keeps it. Since 2.295 each flag carries a reason; we show it.') }}
-<div class="row between wrap" style="margin-bottom:12px"><form method="get" class="row"><select name="env" onchange="this.form.submit()">{% for e in envs %}<option value="{{ e.id }}" {{ 'selected' if e.id==env }}>{{ e.name }} · {{ e.api_key }}</option>{% endfor %}</select><input name="q" value="{{ q }}" placeholder="identity contains…"><button class="ghost">filter</button></form>
-<div class="row muted small"><span class="live-dot"></span> live <span class="dim">·</span> <span class="dot identity_override"></span>identity override <span class="dot segment_override"></span>segment <span class="dot split"></span>split <span class="dot default"></span>default</div></div>
+{% call page_head('live', 'What is Flagsmith serving right now, and why?', 'the identity webhook fires on every remote evaluation; nothing keeps it. Since 2.295 each flag carries a reason; we show it.', 'live') %}
+<form method="get" class="row gap-sm"><input type="hidden" name="env" value="{{ env }}"><input name="q" value="{{ q }}" placeholder="identity contains…" aria-label="filter by identity"><button class="ghost sm">{{ icon('filter', 14) }} filter</button>{% if q %}<a class="btn ghost sm" href="/live?env={{ env }}">clear</a>{% endif %}</form>
+{% endcall %}
+<div class="row between wrap mb3">
+  <span class="row gap-sm small"><span class="lottie lot-inline" data-lottie="/static/lottie/live-pulse.json" style="height:24px;width:24px"><span class="fallback live-dot"></span></span><b>live</b><span class="dim">streaming every evaluation as it arrives</span></span>
+  <span class="row wrap gap-sm muted xs"><span class="dot identity_override"></span>identity override<span class="dot segment_override"></span>segment<span class="dot split"></span>split<span class="dot default"></span>default</span>
+</div>
 <div hx-ext="sse" sse-connect="/stream/identity?env={{ env }}&format=html"><div class="rows" id="feed" sse-swap="identity" hx-swap="afterbegin" hx-target="#feed">{% for ev in recent %}{% include "_row.html" %}{% endfor %}</div></div>
-{% if not recent %}{{ empty('No evaluations yet', 'Evaluate an identity through an SDK (POST /api/v1/identities/). Flags-only and local-evaluation calls never fire the webhook.', '/doctor', 'run doctor') }}{% endif %}
+{% if not recent %}{{ empty('No evaluations yet', 'Evaluate an identity through an SDK (POST /api/v1/identities/). Flags-only and local-evaluation calls never fire the webhook.', '/doctor', 'run doctor', 'live') }}{% endif %}
 {% endblock %}

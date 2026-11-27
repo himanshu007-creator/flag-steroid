@@ -1,13 +1,29 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, empty %}{% from "_viz.html" import donut, spark, hbar, kindbar %}{% block title %}flag-steroid · Flags{% endblock %}{% block body %}
-{{ page_head('flags', 'What is on, for whom, right now?', 'the Usage tab shows one evaluation count per flag, 30–60 min late. No variants, no reasons, no identities.') }}
-<div class="row between wrap" style="margin-bottom:14px"><form method="get" class="row"><select name="env" onchange="this.form.submit()">{% for e in envs %}<option value="{{ e.id }}" {{ 'selected' if e.id==env }}>{{ e.name }}</option>{% endfor %}</select></form>
-<div class="row muted small legend-wrap"><span class="pill new">new</span><span class="pill active">active</span><span class="pill launched">launched · one value 30 d</span><span class="pill inactive">inactive · no evals 7 d</span><span class="dim">·</span><span class="k-default sw"></span>default <span class="k-segment sw"></span>segment <span class="k-split sw"></span>split <span class="k-override sw"></span>override</div></div>
-{% if not cards %}{{ empty('No flags synced yet', 'Sync runs every 60 s.', '/doctor', 'run doctor') }}{% endif %}
-<div class="grid g2">{% for c in cards %}<a class="card flagcard" href="/flags/{{ c.name }}?env={{ env }}">
-<div class="row between"><div class="row"><b class="mono">{{ c.name }}</b>{% if c.load_bearing %}<span class="pill" title="high traffic, mixed values">load-bearing</span>{% endif %}</div><span class="pill {{ c.status }}">{{ c.status }}</span></div>
-<div class="row" style="gap:16px;margin-top:10px;align-items:flex-start">{{ donut(c.share, c.colors) }}
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, tip %}{% from "_viz.html" import donut, spark, kindbar %}{% block title %}flag-steroid · Flags{% endblock %}{% block body %}
+{% call page_head('flags', 'What is on, for whom, right now?', 'the Usage tab shows one evaluation count per flag, 30–60 min late. No variants, no reasons, no identities.', 'flags') %}
+<div class="searchbar" style="padding:4px 4px 4px var(--s3)"><span class="ico-lead">{{ icon('search', 16) }}</span><input id="ffilter" placeholder="filter flags…" autocomplete="off" aria-label="filter flags" oninput="filterFlags()" style="font-size:13px;min-width:150px"></div>
+{% endcall %}
+<div class="row between wrap mb3">
+  <div class="seg" id="fseg">
+    <button type="button" class="on" data-s="">all <span class="dim">{{ cards|length }}</span></button>
+    {% for st in ['new','active','launched','inactive'] %}{% set n = cards|selectattr('status','equalto',st)|list|length %}<button type="button" data-s="{{ st }}">{{ st }} <span class="dim">{{ n }}</span></button>{% endfor %}
+  </div>
+  <span class="row wrap gap-sm muted xs">reason mix {{ tip('Which rung of Flagsmith’s evaluation ladder decided the value: the environment default, a segment override, a percentage split, or an identity override.') }}<span class="k-default sw"></span>default<span class="k-segment sw"></span>segment<span class="k-split sw"></span>split<span class="k-override sw"></span>override</span>
+</div>
+{% if not cards %}{{ empty('No flags synced yet', 'Sync runs every 60 s.', '/doctor', 'run doctor', 'flags') }}{% endif %}
+<div class="grid g2" id="fgrid">{% for c in cards %}<a class="card flagcard" data-status="{{ c.status }}" data-name="{{ c.name }}" href="/flags/{{ c.name }}?env={{ env }}">
+<div class="row between"><div class="row gap-sm"><b class="mono">{{ c.name }}</b>{% if c.load_bearing %}<span class="pill" title="high traffic, mixed values">load-bearing</span>{% endif %}</div><span class="pill {{ c.status }}">{{ c.status }}</span></div>
+<div class="row mt3" style="gap:var(--s4);align-items:flex-start">{{ donut(c.share, c.colors) }}
 <div class="grow"><div class="legend">{% for v, n, pct in c.share[:4] %}<span><i class="sw" style="background:{{ c.colors[v] }}"></i><code>{{ v }}</code> <b>{{ pct }} %</b> <span class="dim">{{ n }}</span></span>{% endfor %}{% if not c.share %}<span class="muted">no evaluations in 24 h</span>{% endif %}</div>
-<div class="row between" style="margin-top:8px"><span class="xs dim">reason mix</span><span class="xs dim">{{ c.identities }} identities</span></div>{{ kindbar(c.kinds) }}</div>
+<div class="row between mt2"><span class="xs dim">reason mix</span><span class="xs dim">{{ c.identities }} identities</span></div>{{ kindbar(c.kinds) }}</div>
 <div class="right"><div class="mono" style="font-size:20px;font-weight:700">{{ c.evals }}</div><div class="xs dim">evals · 24 h</div>{{ spark(c.spark) }}<div class="xs dim">{{ c.flips }} flips</div></div></div>
-<div class="xs dim" style="margin-top:8px">{% if c.last_change %}last change {{ c.last_change.changed_at|dt }}Z → <code>{{ c.last_change.new }}</code> by {{ c.last_change.changed_by }}{% else %}no change recorded{% endif %}</div></a>{% endfor %}</div>
+<div class="xs dim mt2">{% if c.last_change %}last change {{ c.last_change.changed_at|dt }}Z → <code>{{ c.last_change.new }}</code> by {{ c.last_change.changed_by }}{% else %}no change recorded{% endif %}</div></a>{% endfor %}</div>
+<p class="muted small mt3 hide" id="fnone">No flag matches that filter.</p>
+<script>
+let FS='';
+function filterFlags(){const q=(document.getElementById('ffilter').value||'').toLowerCase();let n=0;
+  document.querySelectorAll('#fgrid .flagcard').forEach(c=>{const ok=(!FS||c.dataset.status===FS)&&c.dataset.name.toLowerCase().includes(q);c.classList.toggle('hide',!ok);if(ok)n++});
+  document.getElementById('fnone').classList.toggle('hide',n>0)}
+document.getElementById('fseg').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b)return;FS=b.dataset.s;
+  b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));filterFlags()});
+</script>
 {% endblock %}

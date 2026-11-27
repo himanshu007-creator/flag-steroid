@@ -20,7 +20,7 @@
   </div>
   <div class="row wrap mt3"><button type="button" class="ghost sm" id="addrow" onclick="addRow()">+ and</button>
     <label class="small muted row gap-sm">compare with segment <select name="seg"><option value="">— none —</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if seg==s.id }}>{{ s.name }}</option>{% endfor %}</select></label>
-    <span id="busy" class="htmx-indicator xs dim">estimating…</span><button class="primary sm" style="margin-left:auto">estimate</button></div>
+    <span id="busy" class="htmx-indicator row gap-sm xs dim"><span class="lottie lot-inline" data-lottie="/static/lottie/loading-dots.json" style="height:22px;width:34px"></span>estimating…</span><button class="primary sm" style="margin-left:auto">estimate</button></div>
   </form>
   <h3 class="mt5">Available traits <span class="xs dim" style="text-transform:none;letter-spacing:0;font-weight:400">· click to use</span></h3>
   <div class="row wrap gap-sm mt2">{% for k in keys %}<span class="chip click" onclick="useTrait('{{ k.key }}')" title="{{ k.distinct_values }} distinct values"><b>{{ k.key }}</b>{{ k.identities }} ids · {{ k.sample|join(', ') }}</span>{% endfor %}</div>

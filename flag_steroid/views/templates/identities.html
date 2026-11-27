@@ -1,6 +1,22 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, cause, empty %}{% block title %}flag-steroid · Identities{% endblock %}{% block body %}
-{{ page_head('identities', 'What did this user get, when, and what flipped it?', 'the identity page shows the current state of stored identities only; no history, no cause.') }}
-<form class="row" method="get" action="/identity/go" style="margin-bottom:18px"><input name="identifier" placeholder="identifier, e.g. ana" style="min-width:320px" autofocus><input type="hidden" name="env" value="{{ env }}"><button class="primary">replay</button></form>
-<div class="cols eq"><div class="card"><h3>Latest value flips</h3>{% if not flips %}<p class="muted small" style="margin-top:8px">none yet</p>{% endif %}<ul class="tl" style="margin-top:12px">{% for c in flips %}<li class="{{ c.cause }}"><time>{{ c.changed_at|dt }}Z</time><a class="mono" href="/identity/{{ c.identity }}?env={{ env }}">{{ c.identity }}</a> · <b>{{ c.feature }}</b> <code>{{ c.old_value }}</code><span class="arrow">→</span><code>{{ c.new_value }}</code> {{ cause(c.cause) }}</li>{% endfor %}</ul></div>
-<div class="card"><h3>Most active · 24 h</h3><table class="t" style="margin-top:8px"><tr><th>identity</th><th class="right">evaluations</th><th>last seen</th></tr>{% for a in active %}<tr><td><a class="mono" href="/identity/{{ a.identity }}?env={{ env }}">{{ a.identity }}</a></td><td class="right mono">{{ a.n }}</td><td class="muted">{{ a.last|ts }}Z</td></tr>{% endfor %}</table></div></div>
+{% extends "base.html" %}{% from "_ui.html" import page_head, cause, empty, bars_h %}{% block title %}flag-steroid · Identities{% endblock %}{% block body %}
+{{ page_head('identities', 'What did this user get, when, and what flipped it?', 'the identity page shows the current state of stored identities only; no history, no cause.', 'identities') }}
+<form class="searchbar" method="get" action="/identity/go">
+  <span class="ico-lead">{{ icon('search', 18) }}</span>
+  <input name="identifier" placeholder="replay any identifier, e.g. ana" autofocus autocomplete="off" aria-label="identifier">
+  <input type="hidden" name="env" value="{{ env }}">
+  <button class="primary">{{ icon('refresh', 14) }} replay</button>
+</form>
+<section class="cols eq mt4">
+  <div class="card"><div class="hd"><h3>Latest value flips</h3><span class="xs dim">newest first</span></div>
+    {% if not flips %}<div class="empty"><div class="lottie" data-lottie="/static/lottie/flag-flip.json" style="height:130px;width:180px"><div class="fallback picto">{{ icon('identities', 22) }}</div></div><b>Nothing has flipped yet</b>A flip is recorded when the same identity evaluates the same flag to a different value.</div>
+    {% else %}<ul class="tl">{% for c in flips %}<li class="{{ c.cause }}"><time>{{ c.changed_at|dt }}Z</time>
+      <a class="mono" href="/identity/{{ c.identity }}?env={{ env }}">{{ c.identity }}</a> · <b>{{ c.feature }}</b>
+      <code>{{ c.old_value }}</code><span class="arrow">→</span><code>{{ c.new_value }}</code> {{ cause(c.cause) }}</li>{% endfor %}</ul>{% endif %}
+  </div>
+  <div class="card"><div class="hd"><h3>Most active · 24 h</h3><span class="xs dim">evaluations per identity</span></div>
+    {% if not active %}<p class="muted small">No evaluations in the last 24 hours.</p>
+    {% else %}{% set brows = [] %}{% for a in active %}{% if brows.append((a.identity, a.n, a.n ~ ' evals')) %}{% endif %}{% endfor %}{{ bars_h(brows) }}
+    <div class="row wrap gap-sm mt3">{% for a in active %}<a class="chip" href="/identity/{{ a.identity }}?env={{ env }}"><b>{{ a.identity }}</b>{{ a.n }}</a>{% endfor %}</div>{% endif %}
+  </div>
+</section>
 {% endblock %}

@@ -11,6 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request
 from fastapi.staticfiles import StaticFiles
 from sse_starlette import EventSourceResponse
+from starlette.middleware.gzip import GZipMiddleware
 
 from . import db, doctor
 from .ai.routes import router as ai_router
@@ -58,7 +59,20 @@ app.include_router(ingest_router)
 app.include_router(pages.router)
 app.include_router(guard_router)
 app.include_router(ai_router)
-app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "views" / "static")), name="static")
+_static = StaticFiles(directory=str(Path(__file__).parent / "views" / "static"))
+app.mount("/static", GZipMiddleware(_static, minimum_size=1024), name="static")
+
+
+@app.exception_handler(404)
+async def not_found(request, exc):
+    """HTML 404 for page requests; JSON keeps its shape for the API and webhook callers."""
+    from starlette.responses import JSONResponse
+
+    if "text/html" not in request.headers.get("accept", ""):
+        return JSONResponse({"detail": "not found"}, status_code=404)
+    resp = await pages.render(request, "404.html", page="")
+    resp.status_code = 404
+    return resp
 
 
 @app.get("/healthz")

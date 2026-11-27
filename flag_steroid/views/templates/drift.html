@@ -1,9 +1,17 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, empty %}{% block title %}flag-steroid · Drift{% endblock %}{% block body %}
-{{ page_head('drift', 'Do my environments agree?', 'Compare Environments exists, but nothing watches it: "QA tested a path production never ran".') }}
-{% if d.envs|length < 2 %}{{ empty('Only one environment in this project', 'Drift needs two or more environments. The demo seeds Development only; add Production in Flagsmith and the sync picks it up within 60 s.') }}{% else %}
-<div class="banner {{ 'WARN' if d.drifted else 'PASS' }}" style="margin-bottom:12px"><span class="big">{{ d.drifted }} of {{ d.rows|length }} flags differ across environments</span></div>
-<table class="t"><tr><th>flag</th>{% for e in d.envs %}<th>{{ e.name }}</th>{% endfor %}<th>last change</th></tr>
-{% for r in d.rows %}<tr class="{{ 'drift' if r.drifted }}"><td><a class="mono" href="/flags/{{ r.feature }}">{{ r.feature }}</a>{% if r.drifted %} <span class="pill warn">drift</span>{% endif %}</td>
-{% for c in r.cells %}<td>{% if c.state %}<code>{{ c.state.value }}</code> {{ 'on' if c.state.enabled else 'off' }}{% if c.state.segment_overrides %} <span class="xs dim">+{{ c.state.segment_overrides }} override(s)</span>{% endif %}{% else %}<span class="dim">missing</span>{% endif %}</td>{% endfor %}
-<td class="xs dim">{% if r.since %}{{ r.since|dt }}Z by {{ r.who }}{% else %}—{% endif %}</td></tr>{% endfor %}</table>{% endif %}
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, stat %}{% block title %}flag-steroid · Drift{% endblock %}{% block body %}
+{{ page_head('drift', 'Do my environments agree?', 'Compare Environments exists, but nothing watches it: "QA tested a path production never ran".', 'drift') }}
+{% if d.envs|length < 2 %}{{ empty('Only one environment in this project', 'Drift needs two or more environments. The demo seeds Development only; add Production in Flagsmith and the sync picks it up within 60 s.', '/doctor', 'run doctor', 'drift', 'drift-split') }}
+{% else %}
+<section class="grid g3">
+  {{ stat(d.drifted, 'flags differ across environments', d.rows|length ~ ' flags compared') }}
+  {{ stat(d.envs|length, 'environments compared', d.envs|map(attribute='name')|join(' · ')) }}
+  {{ stat((d.rows|length) - d.drifted, 'flags in agreement', 'same value and state everywhere') }}
+</section>
+<section class="card mt4">
+  <div class="hd"><h3>Flag × environment</h3><span class="row gap-sm xs dim"><span class="sw" style="background:color-mix(in srgb,var(--warn) 35%,transparent)"></span>drifted<span class="sw" style="background:var(--surface-2)"></span>agrees</span></div>
+  <table class="t matrix"><tr><th>flag</th>{% for e in d.envs %}<th>{{ e.name }}</th>{% endfor %}<th>last change</th></tr>
+  {% for r in d.rows %}<tr><td><a class="mono" href="/flags/{{ r.feature }}">{{ r.feature }}</a>{% if r.drifted %} <span class="pill warn">drift</span>{% endif %}</td>
+  {% for c in r.cells %}<td class="{{ 'drift' if r.drifted else 'same' }}">{% if c.state %}<span class="row gap-sm"><span class="dot {{ 'PASS' if c.state.enabled else 'none' }}" title="{{ 'on' if c.state.enabled else 'off' }}"></span><code>{{ c.state.value }}</code></span>{% if c.state.segment_overrides %}<div class="xs dim">+{{ c.state.segment_overrides }} override{{ 's' if c.state.segment_overrides != 1 }}</div>{% endif %}{% else %}<span class="dim">missing</span>{% endif %}</td>{% endfor %}
+  <td class="xs dim">{% if r.since %}{{ r.since|dt }}Z<div>by {{ r.who }}</div>{% else %}—{% endif %}</td></tr>{% endfor %}</table>
+</section>{% endif %}
 {% endblock %}

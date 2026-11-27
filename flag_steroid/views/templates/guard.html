@@ -1,10 +1,83 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head %}{% block title %}flag-steroid · Guardrail{% endblock %}{% block body %}
-{{ page_head('guardrail', 'Can an alert turn a flag off by itself?', 'Feature Health marks a flag unhealthy; auto-rollback is not in OSS.') }}
-<div class="steps"><div class="card step"><div class="n">01</div><b>Arm a flag</b><p>Only armed flags are ever touched. Dry-run first: it logs what it would do.</p></div><div class="card step"><div class="n">02</div><b>Point your alert here</b><p>Alertmanager, Grafana or Sentry with a <code>flagsmith_feature</code> label, or any JSON with <code>{"feature": …}</code>.</p></div><div class="card step"><div class="n">03</div><b>We disable, you re-enable</b><p>The flag's environment default is switched off via the Admin API, recorded here and posted to Slack. Re-enable is manual on purpose.</p></div></div>
-<section class="cols"><div><div class="card"><h3>Armed flags</h3><form method="post" action="/guard/arm" class="row wrap" style="margin:10px 0"><select name="feature">{% for f in feats|unique(attribute='name') %}<option>{{ f.name }}</option>{% endfor %}</select><select name="environment_id">{% for e in envs %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select><label class="row small"><input type="checkbox" name="armed" checked> armed</label><label class="row small"><input type="checkbox" name="dry_run" checked> dry-run</label><button class="primary sm">save</button></form>
-<table class="t"><tr><th>flag</th><th>env</th><th>armed</th><th>mode</th></tr>{% for a in arms %}<tr><td class="mono">{{ a.feature }}</td><td>{{ a.env }}</td><td>{{ 'yes' if a.armed else 'no' }}</td><td>{% if a.dry_run %}<span class="pill">dry-run</span>{% else %}<span class="pill fail">LIVE</span>{% endif %}</td></tr>{% else %}<tr><td colspan="4" class="muted">nothing armed</td></tr>{% endfor %}</table></div>
-<div class="card"><div class="row between"><h3>Webhook</h3><button class="ghost sm" onclick="copy('curl',this)">copy curl</button></div><pre class="code" id="curl" style="margin-top:8px">curl -X POST {{ public }}/guard/{{ token }} \
+{% extends "base.html" %}{% from "_ui.html" import page_head, tip, switch %}{% block title %}flag-steroid · Guardrail{% endblock %}{% block body %}
+{{ page_head('guardrail', 'Can an alert turn a flag off by itself?', 'Feature Health marks a flag unhealthy; auto-rollback is not in OSS.', 'guard') }}
+
+{% set armed_live = arms|selectattr('armed')|rejectattr('dry_run')|list %}{% set armed_any = arms|selectattr('armed')|list %}
+<section class="card">
+  <div class="hd"><h3>How the kill-switch works</h3><span class="xs dim">one path, four steps {{ tip('flag-steroid never re-enables a flag. Turning it back on is always a human in Flagsmith, so a flapping alert cannot flip your flag on and off.') }}</span></div>
+  <div class="flow mt3">
+    <div class="node"><div class="picto">{{ icon('bell', 20) }}</div><b>Your alert fires</b><p class="xs muted">Alertmanager, Grafana, Sentry or any JSON</p></div>
+    <div class="node"><div class="picto">{{ icon('guard', 20) }}</div><b>flag-steroid checks</b><p class="xs muted">is that flag armed here?</p><span class="pill {{ 'accent' if armed_any else '' }}">{{ armed_any|length }} armed</span></div>
+    <div class="node"><div class="lottie picto-lot" data-lottie="/static/lottie/kill-switch.json" style="height:46px;width:46px;margin:0 auto var(--s2)"><div class="fallback picto">{{ icon('x', 20) }}</div></div><b>Flag switched off</b><p class="xs muted">environment default, via the Admin API</p><span class="pill {{ 'fail' if armed_live else 'warn' }}">{{ armed_live|length }} live · {{ (armed_any|length) - (armed_live|length) }} dry-run</span></div>
+    <div class="node"><div class="picto">{{ icon('external', 20) }}</div><b>Slack gets the receipt</b><p class="xs muted">you re-enable by hand</p>{% if actions %}<span class="pill">last {{ actions[0].at|ts }}Z</span>{% endif %}</div>
+  </div>
+</section>
+
+<section class="wiz mt4">
+  <div class="num">1</div>
+  <div class="body">
+    <h2>Arm the flags you trust it with</h2>
+    <p>Nothing else is ever touched. Leave dry-run on until you have seen it work: it records what it would have done and changes nothing in Flagsmith.</p>
+    <div class="card tight">
+      <form method="post" action="/guard/arm" class="row wrap gap-sm">
+        <select name="feature" aria-label="flag">{% for f in feats|unique(attribute='name') %}<option>{{ f.name }}</option>{% endfor %}</select>
+        <select name="environment_id" aria-label="environment">{% for e in envs %}<option value="{{ e.id }}">{{ e.name }}</option>{% endfor %}</select>
+        {{ switch('armed', True, 'armed') }}{{ switch('dry_run', True, 'dry-run') }}
+        <button class="primary sm">{{ icon('check', 14) }} arm this flag</button>
+      </form>
+      {% if arms %}<table class="t mt3"><tr><th>flag</th><th>environment</th><th>armed</th><th>mode</th></tr>
+        {% for a in arms %}<tr><td class="mono">{{ a.feature }}</td><td>{{ a.env }}</td>
+          <td>{% if a.armed %}<span class="pill ok">armed</span>{% else %}<span class="pill">off</span>{% endif %}</td>
+          <td>{% if a.dry_run %}<span class="pill warn">dry-run</span> <span class="xs dim">logs only</span>{% else %}<span class="pill fail">LIVE</span> <span class="xs dim">will disable</span>{% endif %}</td></tr>{% endfor %}</table>
+      {% else %}<p class="muted small mt3">Nothing armed yet. Arm one flag in dry-run and send a test alert below.</p>{% endif %}
+    </div>
+  </div>
+
+  <div class="num">2</div>
+  <div class="body">
+    <h2>Point your alerting at this URL</h2>
+    <p>Your token is already filled in. Name the flag with a <code>flagsmith_feature</code> label (Alertmanager, Grafana), a tag (Sentry), or a plain <code>feature</code> key in the body.</p>
+    <div class="card tight" data-tabs="connect">
+      <div class="tabs"><button type="button" data-tab="am" class="on">Alertmanager</button><button type="button" data-tab="gr">Grafana</button><button type="button" data-tab="se">Sentry</button><button type="button" data-tab="cu">curl</button></div>
+      {% set url = public ~ '/guard/' ~ token %}
+      <div class="tabpanel on" data-tab="am"><div class="row between"><span class="xs dim">alertmanager.yml</span><button class="ghost sm" onclick="copy('s-am',this)">{{ icon('copy', 13) }} copy</button></div>
+        <pre class="code" id="s-am">receivers:
+  - name: flag-steroid
+    webhook_configs:
+      - url: {{ url }}
+        send_resolved: false
+
+# label the alert with the flag it should kill:
+#   labels: { flagsmith_feature: checkout_button }</pre></div>
+      <div class="tabpanel" data-tab="gr"><div class="row between"><span class="xs dim">Grafana → Alerting → Contact points → Webhook</span><button class="ghost sm" onclick="copy('s-gr',this)">{{ icon('copy', 13) }} copy</button></div>
+        <pre class="code" id="s-gr">URL     {{ url }}
+Method  POST
+
+Add a label on the alert rule:
+  flagsmith_feature = checkout_button</pre></div>
+      <div class="tabpanel" data-tab="se"><div class="row between"><span class="xs dim">Sentry → Alerts → Action → Send a notification via a webhook</span><button class="ghost sm" onclick="copy('s-se',this)">{{ icon('copy', 13) }} copy</button></div>
+        <pre class="code" id="s-se">{{ url }}
+
+Tag the issue (or the SDK scope) with:
+  flagsmith_feature = checkout_button</pre></div>
+      <div class="tabpanel" data-tab="cu"><div class="row between"><span class="xs dim">anything that can POST JSON</span><button class="ghost sm" onclick="copy('s-cu',this)">{{ icon('copy', 13) }} copy</button></div>
+        <pre class="code" id="s-cu">curl -X POST {{ url }} \
   -H 'content-type: application/json' \
-  -d '{"alerts":[{"status":"firing","labels":{"alertname":"CheckoutErrorRate","flagsmith_feature":"checkout_button"},"annotations":{"summary":"5xx rate 12% for 5m"}}]}'</pre></div></div>
-<div class="card"><h3>Actions</h3><table class="t" style="margin-top:8px"><tr><th>at</th><th>source</th><th>flag</th><th>result</th></tr>{% for a in actions %}<tr><td class="mono dim xs">{{ a.at|dt }}</td><td>{{ a.source }}</td><td class="mono">{{ a.feature }}</td><td>{% if 'disabled' in a.result %}<span class="pill fail">{{ a.result }}</span>{% elif 'dry-run' in a.result %}<span class="pill warn">{{ a.result }}</span>{% else %}<span class="muted">{{ a.result }}</span>{% endif %}<div class="xs dim">{{ a.alert }}</div></td></tr>{% else %}<tr><td colspan="4" class="muted">no alerts received yet</td></tr>{% endfor %}</table></div></section>
+  -d '{"feature": "checkout_button", "alert": "5xx rate 12% for 5m"}'</pre></div>
+      <form class="row wrap gap-sm mt3" hx-post="/guard/test" hx-target="#gactions" hx-swap="outerHTML" hx-indicator="#tbusy">
+        <span class="small muted">Try it without leaving the page:</span>
+        <select name="feature" aria-label="flag to test">{% for a in arms %}<option>{{ a.feature }}</option>{% else %}{% for f in feats|unique(attribute='name') %}<option>{{ f.name }}</option>{% endfor %}{% endfor %}</select>
+        <button class="sm">{{ icon('play', 14) }} send test alert</button>
+        <span id="tbusy" class="htmx-indicator xs dim">sending…</span>
+        <span class="xs dim">always a dry run, whatever the arm says</span>
+      </form>
+    </div>
+  </div>
+
+  <div class="num last">3</div>
+  <div class="body">
+    <h2>Watch what it did</h2>
+    <p>Every alert that reached the token is recorded, including the ones it ignored because the flag was not armed.</p>
+    {% include "_guard_actions.html" %}
+  </div>
+</section>
 {% endblock %}

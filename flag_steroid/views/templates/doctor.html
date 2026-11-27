@@ -1,6 +1,24 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, pill %}{% block title %}flag-steroid · Doctor{% endblock %}{% block body %}
-{{ page_head('doctor', 'Is my self-hosted Flagsmith actually wired?', 'webhooks not firing, audit logs not written, events not landing are the standard self-host failures, and nothing tells you.') }}
-{% set fails = rows|selectattr('status','equalto','FAIL')|list %}{% set warns = rows|selectattr('status','equalto','WARN')|list %}
-<div class="banner {{ 'FAIL' if fails else 'WARN' if warns else 'PASS' }}">{{ pill('FAIL' if fails else 'WARN' if warns else 'PASS') }}<span class="big">{% if fails %}{{ fails|length }} thing(s) to fix{% elif warns %}wired, {{ warns|length }} warning(s){% else %}everything flows{% endif %}</span><span class="muted">{{ rows|length }} checks · same rows as <code>steroid doctor</code></span></div>
-<div class="rows check-list" style="margin-top:14px">{% for r in rows %}<div class="lrow"><span class="{{ 'glyph-ok' if r.status=='PASS' else 'glyph-warn' if r.status=='WARN' else 'glyph-fail' }}">{{ '✓' if r.status=='PASS' else '!' if r.status=='WARN' else '✗' }}</span><b>{{ r.name }}</b><span class="muted">{{ r.detail }}{% if r.fix %}<div class="callout {{ 'fail' if r.status=='FAIL' else 'warn' }} small" style="margin-top:6px">{{ r.fix }}</div>{% endif %}</span>{{ pill(r.status) }}</div>{% endfor %}</div>
+{% extends "base.html" %}{% from "_ui.html" import page_head, pill, ring, callout %}{% block title %}flag-steroid · Doctor{% endblock %}{% block body %}
+{% call page_head('doctor', 'Is my self-hosted Flagsmith actually wired?', 'webhooks not firing, audit logs not written, events not landing are the standard self-host failures, and nothing tells you.', 'doctor') %}
+<a class="btn sm" href="/doctor">{{ icon('refresh', 14) }} re-run</a><a class="btn sm" href="/doctor?format=json">JSON</a>
+{% endcall %}
+{% set fails = rows|selectattr('status','equalto','FAIL')|list %}{% set warns = rows|selectattr('status','equalto','WARN')|list %}{% set passes = rows|selectattr('status','equalto','PASS')|list %}
+{% set pct = (100 * passes|length / rows|length) if rows else 0 %}
+<section class="card">
+  <div class="kpi">
+    {{ ring(pct, 72, 'fail' if fails else 'warn' if warns else 'ok') }}
+    <div class="stat"><div class="v" style="font-size:24px">{% if fails %}{{ fails|length }} thing{{ 's' if fails|length != 1 }} to fix{% elif warns %}wired, {{ warns|length }} warning{{ 's' if warns|length != 1 }}{% else %}everything flows{% endif %}</div>
+      <div class="l">{{ passes|length }} of {{ rows|length }} checks pass · same rows as <code>steroid doctor</code></div></div>
+    <span class="grow"></span>
+    <div class="row gap-sm">{% for r in rows %}<span class="dot {{ r.status }}" title="{{ r.name }}: {{ r.status }}"></span>{% endfor %}</div>
+    <div class="lottie head-lot" data-lottie="/static/lottie/doctor-scan.json" style="height:88px;width:110px" aria-hidden="true"><div class="fallback"></div></div>
+  </div>
+</section>
+<div class="rows check-list mt4">{% for r in rows %}
+<div class="lrow">
+  <span class="{{ 'glyph-ok' if r.status=='PASS' else 'glyph-warn' if r.status=='WARN' else 'glyph-fail' }}">{{ icon('check' if r.status=='PASS' else 'warn' if r.status=='WARN' else 'x', 16) }}</span>
+  <b>{{ r.name }}</b>
+  <span class="muted">{{ r.detail }}{% if r.fix %}{{ callout('fail' if r.status=='FAIL' else 'warn', 'Fix: ' ~ r.fix) }}{% endif %}</span>
+  {{ pill(r.status) }}
+</div>{% endfor %}</div>
 {% endblock %}

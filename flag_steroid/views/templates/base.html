@@ -2,6 +2,7 @@
 <title>{% block title %}flag-steroid{% endblock %}</title>
 <script>(function(){try{var q=new URLSearchParams(location.search).get('theme');var t=q||localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;var s=localStorage.getItem('side');if(s)document.documentElement.dataset.side=s;var nav=(performance.getEntriesByType('navigation')[0]||{}).type;if(new URLSearchParams(location.search).get('intro')!=='0'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(nav==='reload'||!sessionStorage.getItem('intro')))document.documentElement.dataset.intro='1'}catch(e){}})()</script>
 <link rel="stylesheet" href="/static/app.css">
+<noscript><style>.reveal{opacity:1;transform:none}.lottie .fallback{display:grid}</style></noscript>
 <script src="/static/htmx.min.js"></script><script src="/static/sse.js"></script>{% block head %}{% endblock %}</head><body>
 {% set cur = (NAV|selectattr(1, 'equalto', page)|list)|first %}
 <div class="intro" id="intro" aria-hidden="true"><div class="lottie" id="intro-l"></div></div>

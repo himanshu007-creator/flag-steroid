@@ -1,10 +1,28 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, empty %}{% from "_viz.html" import spark %}{% block title %}flag-steroid · Debt{% endblock %}{% block body %}
-{{ page_head('debt', 'Which flags can I delete?', 'stale detection is change-based, needs versioning and a paid tier. Nothing tells you what a flag actually served.') }}
-<div class="row between wrap" style="margin-bottom:12px"><form method="get" class="row"><select name="env" onchange="this.form.submit()">{% for e in envs %}<option value="{{ e.id }}" {{ 'selected' if e.id==env }}>{{ e.name }}</option>{% endfor %}</select></form>
-<div class="row small muted legend-wrap"><span class="pill fail">REMOVE</span> one value, no change, no experiment <span class="pill">INACTIVE</span> nothing evaluates it <span class="pill warn">PERMANENT?</span> one value but recently touched <span class="pill ok">ACTIVE</span></div></div>
-{% set rem = rows|selectattr('verdict','equalto','REMOVE')|list %}{% set ina = rows|selectattr('verdict','equalto','INACTIVE')|list %}
-<div class="banner {{ 'WARN' if rem or ina else 'PASS' }}" style="margin-bottom:12px"><span class="big">{{ rem|length }} to remove · {{ ina|length }} inactive · {{ rows|length }} flags</span><span class="muted">evidence window {{ days }} d · same rows as <code>steroid stale</code></span></div>
-<div class="rows">{% for r in rows %}<div class="card"><div class="row between wrap"><div class="row"><span class="pill {{ 'fail' if r.verdict=='REMOVE' else 'warn' if r.verdict=='PERMANENT?' else 'ok' if r.verdict=='ACTIVE' else '' }}">{{ r.verdict }}</span><a class="mono" href="/flags/{{ r.name }}?env={{ env }}"><b>{{ r.name }}</b></a><span class="muted small">{{ r.why }}</span></div>
-<div class="row">{{ spark(r.spark, 'var(--muted)') }}<span class="mono small">{{ r.evals }} evals</span>{% if r.verdict in ('REMOVE','INACTIVE') %}<form method="post" action="/debt/{{ r.id }}/archive" onsubmit="return confirm('Archive {{ r.name }} in Flagsmith? (reversible in the Flagsmith UI)')"><button class="sm">archive in Flagsmith</button></form>{% endif %}</div></div>
-<div class="xs dim" style="margin-top:6px">{% if r.fix %}fix: {{ r.fix }} · {% endif %}values {% for v, n in r.served %}<code>{{ v }}</code> {{ n }}{{ ', ' if not loop.last }}{% endfor %}{% if r.override_evals %} · {{ r.override_evals }} evaluations via identity overrides{% endif %}{% if r.last_change %} · last change {{ r.last_change|dt }}Z{% endif %}{% if r.age_days is not none %} · created {{ r.age_days }} d ago{% endif %}</div></div>{% else %}{{ empty('No flags synced yet', '') }}{% endfor %}</div>
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, tip %}{% from "_viz.html" import spark %}{% block title %}flag-steroid · Debt{% endblock %}{% block body %}
+{% call page_head('debt', 'Which flags can I delete?', 'stale detection is change-based, needs versioning and a paid tier. Nothing tells you what a flag actually served.', 'debt') %}
+<div class="lottie head-lot" data-lottie="/static/lottie/debt-sweep.json" style="height:84px;width:120px" aria-hidden="true"><div class="fallback"></div></div>
+{% endcall %}
+{% set rem = rows|selectattr('verdict','in',['REMOVE','INACTIVE'])|list %}{% set perm = rows|selectattr('verdict','equalto','PERMANENT?')|list %}{% set act = rows|selectattr('verdict','equalto','ACTIVE')|list %}
+<div class="row between wrap mb3">
+  <span class="small muted">Evidence window {{ days }} days · the same rows as <code>steroid stale</code> {{ tip('A flag is only proposed for removal when it served one single value for the whole window, had no config change, and is not attached to a running experiment.') }}</span>
+  {% if rows %}<span class="row gap-sm"><span class="pill fail">{{ rem|length }} to remove</span><span class="pill warn">{{ perm|length }} permanent?</span><span class="pill ok">{{ act|length }} active</span></span>{% endif %}
+</div>
+{% if not rows %}{{ empty('No flags synced yet', 'Sync runs every 60 s.', '/doctor', 'run doctor', 'debt') }}{% else %}
+<div class="kan">
+  {% for title, bucket, cls, hint in [('Remove', rem, 'fail', 'one value for the whole window, nothing depends on it'), ('Permanent?', perm, 'warn', 'one value, but touched recently'), ('Active', act, 'ok', 'still serving more than one value')] %}
+  <div class="col">
+    <h3><span class="row gap-sm"><span class="dot {{ 'FAIL' if cls=='fail' else 'WARN' if cls=='warn' else 'PASS' }}"></span>{{ title }}</span><span class="cnt">{{ bucket|length }}</span></h3>
+    <p class="xs dim mb3">{{ hint }}</p>
+    {% for r in bucket %}<div class="card tight">
+      <div class="row between gap-sm"><a class="mono" href="/flags/{{ r.name }}?env={{ env }}"><b>{{ r.name }}</b></a><span class="pill {{ cls }}">{{ r.verdict }}</span></div>
+      <p class="xs muted mt2">{{ r.why }}</p>
+      <div class="row between mt3">{{ spark(r.spark, 'var(--muted)') }}<span class="mono xs dim">{{ r.evals }} evals</span></div>
+      <div class="xs dim mt2">values {% for v, n in r.served %}<code>{{ v }}</code> {{ n }}{{ ', ' if not loop.last }}{% endfor %}{% if r.last_change %} · last change {{ r.last_change|dt }}Z{% endif %}{% if r.age_days is not none %} · created {{ r.age_days }} d ago{% endif %}</div>
+      {% if r.verdict in ('REMOVE','INACTIVE') %}<form method="post" action="/debt/{{ r.id }}/archive" class="mt3" onsubmit="return confirm('Archive {{ r.name }} in Flagsmith? (reversible in the Flagsmith UI)')"><button class="sm">{{ icon('debt', 13) }} archive in Flagsmith</button></form>{% endif %}
+    </div>{% else %}
+    {% if cls == 'fail' %}<div class="empty"><div class="lottie" data-lottie="/static/lottie/all-clear.json" style="height:110px;width:160px"><div class="fallback picto">{{ icon('check', 22) }}</div></div><b>Nothing to delete</b>No flag has gone quiet in this window.</div>
+    {% else %}<p class="xs dim">none</p>{% endif %}
+    {% endfor %}
+  </div>{% endfor %}
+</div>{% endif %}
 {% endblock %}
