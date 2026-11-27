@@ -237,6 +237,7 @@ a.fs,.pill.variant{color:var(--purple-soft);border-color:color-mix(in srgb,var(-
 .kan .col .cnt{font-family:var(--mono);color:var(--dim)}
 .riskchip{display:inline-flex;align-items:center;gap:6px}
 .calstrip{display:flex;gap:2px;align-items:flex-end;height:22px}.calstrip i{flex:1;min-width:2px;border-radius:2px;background:var(--line-2);opacity:.85}
+.wval{min-width:140px}
 .lot-inline{display:inline-grid;place-items:center;vertical-align:middle}.lot-inline svg{display:block}
 .head-lot{flex:none;opacity:.9}.picto-lot svg{display:block}
 .plugdiag{width:100%;max-width:960px;margin-inline:auto}.plugdiag .fallback{width:100%}

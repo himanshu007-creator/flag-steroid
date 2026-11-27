@@ -1,10 +1,15 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, pill, callout %}{% block title %}{{ d.feature }} · flag-steroid{% endblock %}{% block body %}
-{{ page_head('flag · ' ~ d.feature, 'Who gets what from ' ~ d.feature ~ ', and what changed it?', 'per-variant evaluations, reasons and audience are not available; LaunchDarkly calls these Flag Insights and Audiences.') }}
-<link rel="stylesheet" href="/static/vendor/uPlot.min.css"><script src="/static/vendor/uPlot.iife.min.js"></script><script src="/static/charts.js"></script>
+{% extends "base.html" %}{% from "_ui.html" import page_head, pill, tip, stat %}{% block title %}{{ d.feature }} · flag-steroid{% endblock %}
+{% block head %}<link rel="stylesheet" href="/static/vendor/uPlot.min.css"><script src="/static/vendor/uPlot.iife.min.js" defer></script><script src="/static/vendor/echarts.min.js" defer></script>{% endblock %}
+{% block body %}
+{% call page_head('flag · ' ~ d.feature, 'Who gets what from ' ~ d.feature ~ ', and what changed it?', 'per-variant evaluations, reasons and audience are not available; LaunchDarkly calls these Flag Insights and Audiences.', 'flags') %}
+<a class="fs btn sm" href="{{ fs_link }}">{{ icon('external', 14) }} open in Flagsmith</a>
+{% endcall %}
+
+{# the daily action, first on the page #}
 {% if control.state %}
 <section class="card control">
   <div class="hd"><h3>Environment default · {{ control.env_name }}</h3>
-    <span class="xs dim">{% if control.state.segment_overrides %}{{ control.state.segment_overrides }} segment override{{ 's' if control.state.segment_overrides != 1 }} sit above this{% else %}no segment overrides{% endif %}</span></div>
+    <span class="xs dim">{% if control.state.segment_overrides %}{{ control.state.segment_overrides }} segment override{{ 's' if control.state.segment_overrides != 1 }} {{ 'sit' if control.state.segment_overrides != 1 else 'sits' }} above this {{ tip('A segment override wins over the environment default, so changing this will not move identities the override already covers.') }}{% else %}no segment overrides{% endif %}</span></div>
   {% if control.saved %}<div class="callout ok">Saved in Flagsmith. It appears in Changes once the webhook arrives.</div>{% endif %}
   {% if control.err == 'noauth' %}<div class="callout fail">No admin credentials configured, so flag-steroid cannot write. Set <code>FLAGSMITH_MASTER_API_KEY</code>.</div>
   {% elif control.err %}<div class="callout fail">Flagsmith refused the change ({{ control.err }}).</div>{% endif %}
@@ -12,24 +17,82 @@
         onsubmit="return confirm('{{ d.feature }} in {{ control.env_name }}\n\n{{ control.state.value }} ({{ 'on' if control.state.enabled else 'off' }})  →  ' + this.value.value + ' (' + (this.enabled.checked ? 'on' : 'off') + ')\n\n{% if control.prod %}This is a production environment. {% endif %}Apply to Flagsmith?')">
     <input type="hidden" name="env" value="{{ env }}">
     <label class="switch"><input type="checkbox" name="enabled" {{ 'checked' if control.state.enabled }}><span class="tr"></span>enabled</label>
-    <label class="small muted row gap-sm">value <input name="value" value="{{ control.state.value if control.state.value is not none else '' }}" style="min-width:140px"></label>
+    <label class="small muted row gap-sm">value <input name="value" value="{{ control.state.value if control.state.value is not none else '' }}" class="wval"></label>
     <button class="primary sm" {{ 'disabled' if not control.can_write }}>{{ icon('check', 14) }} apply in Flagsmith</button>
     {% if control.prod %}<span class="pill fail">production</span>{% endif %}
     <span class="xs dim">environment default only · overrides stay in Flagsmith</span>
   </form>
 </section>
 {% endif %}
-<section class="card"><div class="row between wrap"><h3>Evaluations per value · last 48 h <span class="dim">· dashed = flag change</span></h3><span class="row small">{% for v in d.vals %}<span><i class="sw" style="background:{{ d.colors[v] }}"></i><code>{{ v }}</code></span>{% endfor %}<a class="fs btn sm" href="{{ fs_link }}">open in Flagsmith</a></span></div>
-<div id="c-values" class="chart"></div><script type="application/json" data-chart="c-values">{{ charts.vals|tojson }}</script></section>
-<section class="cols"><div class="card"><h3>Reason mix over time</h3><div id="c-kinds" class="chart"></div><script type="application/json" data-chart="c-kinds">{{ charts.kinds|tojson }}</script></div>
-<div class="card"><h3>Segment × value · identities · 24 h</h3>{% if not d.heat %}<p class="muted small" style="margin-top:8px">no segment members observed</p>{% else %}<table class="t heat" style="margin-top:8px"><tr><th></th>{% for v in d.vals %}<th><code>{{ v }}</code></th>{% endfor %}</tr>{% for s in d.segments %}<tr><td class="mono small">{{ s }}</td>{% for v in d.vals %}{% set cell = d.heat|selectattr('segment','equalto',s)|selectattr('value','equalto',v)|list %}{% set n = cell[0].n if cell else 0 %}<td class="cell" style="--a:{{ (n / d.heat_max)|round(2) }}"><span>{{ n or '' }}</span></td>{% endfor %}</tr>{% endfor %}</table>{% endif %}</div></section>
-<section class="cols"><div class="card"><h3>Changes &amp; impact · 48 h</h3>{% if not d.changes %}<p class="muted small" style="margin-top:8px">no config change received</p>{% endif %}
-<ul class="tl" style="margin-top:10px">{% for c in d.changes|reverse %}<li class="config"><time>{{ c.changed_at|dt }}Z · {{ c.changed_by }}</time>{{ c.event_type }} <code>{{ c.old }}</code><span class="arrow">→</span><code>{{ c.new }}</code>{% if c.segment %} <span class="pill">segment {{ c.segment }}</span>{% endif %}
-<div class="ev">moved <b>{{ c.moved }}</b> identities within 1 h · mix {% for v, p in c.mix_before %}{{ v }} {{ p }} %{{ ', ' if not loop.last }}{% endfor %} → {% for v, p in c.mix_after %}{{ v }} {{ p }} %{{ ', ' if not loop.last }}{% endfor %}</div></li>{% endfor %}</ul></div>
-<div class="card"><h3>Rollout integrity · 7 d</h3>{% if not d.integrity %}<p class="muted small" style="margin-top:8px">not a multivariate flag</p>{% else %}<table class="t" style="margin-top:8px"><tr><th>variant</th><th class="right">configured</th><th class="right">observed (split reasons)</th></tr>{% for r in d.integrity.rows %}<tr><td class="mono">{{ r.value }}</td><td class="right mono">{{ r.configured if r.configured is not none else '—' }} %</td><td class="right mono">{{ r.observed if r.observed is not none else '—' }} %</td></tr>{% endfor %}</table>
-<p class="small" style="margin-top:8px">{% if d.integrity.p is none %}<span class="muted">χ² needs ≥100 split evaluations ({{ d.integrity.total }} so far)</span>{% elif d.integrity.p < 0.001 %}{{ pill('FAIL') }} sample-ratio mismatch, p={{ '%.1e'|format(d.integrity.p) }}{% elif d.integrity.p < 0.01 %}{{ pill('WARN') }} p={{ '%.3f'|format(d.integrity.p) }}{% else %}{{ pill('PASS') }} p={{ '%.2f'|format(d.integrity.p) }}{% endif %} · {{ d.unknown_flips }} identities flipped with no observed cause in 7 d</p><p class="xs dim">{{ d.integrity.note }}</p>{% endif %}</div></section>
-<section class="card"><div class="row between"><h3>Audience · latest value per identity · 24 h · {{ d.audience|length }} identities</h3><input id="af" placeholder="filter: ana, plan=pro, value…" oninput="filterA(this.value)"></div>
-<table class="t" id="aud" style="margin-top:8px"><tr><th>identity</th><th>value</th><th>reason</th><th>segments</th><th>traits</th><th>last seen</th></tr>
-{% for a in d.audience[:300] %}<tr data-s="{{ a.identity }} {{ a.value }} {{ a.kind }} {% for k, v in (loads(a.traits) or {}).items() %}{{ k }}={{ v }} {% endfor %}{{ loads(a.segments)|selectattr('member')|map(attribute='name')|join(' ') }}"><td><a class="mono" href="/identity/{{ a.identity }}?env={{ env }}">{{ a.identity }}</a></td><td><code style="color:{{ d.colors.get(a.value, 'var(--fg)') }}">{{ a.value }}</code></td><td class="small"><span class="dot {{ 'segment_override' if a.kind=='segment' else 'identity_override' if a.kind=='override' else a.kind }}"></span> {{ a.reason or 'derived · ' ~ a.kind }}</td><td class="small muted">{{ loads(a.segments)|selectattr('member')|map(attribute='name')|join(', ') }}</td><td class="small">{% for k, v in (loads(a.traits) or {}).items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td><td class="dim xs mono">{{ a.received_at|ts }}Z</td></tr>{% endfor %}</table>
-<script>function filterA(q){q=q.toLowerCase();document.querySelectorAll('#aud tr[data-s]').forEach(r=>r.style.display=r.dataset.s.toLowerCase().includes(q)?'':'none')}</script></section>
+
+<section class="grid g4">
+  {{ stat(d.total, 'evaluations · 48 h', d.vals|length ~ ' value(s) served') }}
+  {{ stat(d.audience|length, 'identities · 24 h', 'latest value each') }}
+  {{ stat(d.changes|length, 'config changes · 48 h', (d.changes[-1].changed_by if d.changes else 'none received')) }}
+  {{ stat(d.unknown_flips, 'flips with no cause · 7 d', 'every other flip is attributed') }}
+</section>
+
+<section class="card">
+  <div class="hd"><h3>Evaluations per value · 48 h</h3>
+    <span class="row wrap gap-sm small">{% for v in d.vals %}<span class="row gap-sm"><i class="sw" style="background:{{ d.colors[v] }}"></i><code>{{ v }}</code></span>{% endfor %}<span class="xs dim">dashed = flag change</span></span></div>
+  <div id="c-values" class="chart"></div><script type="application/json" data-chart="c-values">{{ charts.vals|tojson }}</script>
+</section>
+
+<section class="cols">
+  <div class="card"><div class="hd"><h3>Reason mix over time</h3><span class="xs dim">which rung decided it</span></div>
+    <div id="c-kinds" class="chart"></div><script type="application/json" data-chart="c-kinds">{{ charts.kinds|tojson }}</script></div>
+  <div class="card"><div class="hd"><h3>Segment → value</h3><span class="xs dim">identities · 24 h</span></div>
+    {% if not d.heat %}<p class="muted small">No segment members observed in the last 24 hours.</p>
+    {% else %}
+    <div class="chart ec" id="c-sank" style="min-height:240px"></div>
+    <script type="application/json" data-viz="c-sank" data-kind="sankey">{"nodes":[{% for s in d.segments %}{"name":"{{ s }}","color":"muted"},{% endfor %}{% for v in d.vals %}{"name":"{{ v }}","color":"{{ d.colors[v] }}"}{{ ',' if not loop.last }}{% endfor %}],
+      "links":[{% set ns = namespace(first=true) %}{% for h in d.heat %}{% if h.n %}{{ '' if ns.first else ',' }}{"source":"{{ h.segment }}","target":"{{ h.value }}","value":{{ h.n }}}{% set ns.first = false %}{% endif %}{% endfor %}]}</script>
+    {% endif %}</div>
+</section>
+
+<section class="cols">
+  <div class="card"><div class="hd"><h3>Changes &amp; impact · 48 h</h3><a class="xs" href="/changes">all changes →</a></div>
+    {% if not d.changes %}<p class="muted small">No config change received in this window.</p>
+    {% else %}<ul class="tl">{% for c in d.changes|reverse %}<li class="config"><time>{{ c.changed_at|dt }}Z · {{ c.changed_by }}</time>
+      {{ c.event_type }} <code>{{ c.old }}</code><span class="arrow">→</span><code>{{ c.new }}</code>{% if c.segment %} <span class="badge">segment {{ c.segment }}</span>{% endif %}
+      <div class="ev">moved <b>{{ c.moved }}</b> identities within 1 h · {% for v, p in c.mix_before %}{{ v }} {{ p }} %{{ ', ' if not loop.last }}{% endfor %} → {% for v, p in c.mix_after %}{{ v }} {{ p }} %{{ ', ' if not loop.last }}{% endfor %}</div></li>{% endfor %}</ul>{% endif %}</div>
+  <div class="card"><div class="hd"><h3>Rollout integrity · 7 d</h3><span class="xs dim">observed vs configured</span></div>
+    {% if not d.integrity %}<p class="muted small">Not a multivariate flag, so there is no split to check.</p>
+    {% else %}
+    <table class="dtable mt2"><thead><tr><th>variant</th><th class="num" style="width:26%">configured</th><th class="num" style="width:30%">observed</th></tr></thead>
+    <tbody>{% for r in d.integrity.rows %}<tr><td class="mono">{{ r.value }}</td><td class="num">{{ r.configured if r.configured is not none else '—' }} %</td><td class="num">{{ r.observed if r.observed is not none else '—' }} %</td></tr>{% endfor %}</tbody></table>
+    <p class="small mt3">{% if d.integrity.p is none %}<span class="muted">χ² needs ≥100 split evaluations ({{ d.integrity.total }} so far)</span>
+      {% elif d.integrity.p < 0.001 %}{{ pill('FAIL') }} sample-ratio mismatch, p={{ '%.1e'|format(d.integrity.p) }}
+      {% elif d.integrity.p < 0.01 %}{{ pill('WARN') }} p={{ '%.3f'|format(d.integrity.p) }}
+      {% else %}{{ pill('PASS') }} p={{ '%.2f'|format(d.integrity.p) }}{% endif %}</p>
+    <p class="xs dim mt2">{{ d.integrity.note }}</p>{% endif %}</div>
+</section>
+
+<section class="card pad0">
+  <div class="toolbar" style="padding:var(--s3) var(--s4) 0;margin-bottom:0">
+    <h3>Audience</h3><span class="xs dim">latest value per identity · 24 h</span>
+    <span class="sp"></span>
+    <input type="search" id="af" placeholder="ana, plan=pro, control…" oninput="filterA(this.value)" aria-label="filter the audience">
+    <span class="count"><b id="acount">{{ d.audience|length }}</b> of {{ d.audience|length }}</span>
+  </div>
+  <div class="tablewrap"><table class="dtable" id="aud">
+    <thead><tr><th style="width:15%">identity</th><th style="width:12%">value</th><th style="width:22%">why</th><th style="width:18%">segments</th><th>traits</th><th style="width:84px">seen</th></tr></thead>
+    <tbody>{% for a in d.audience[:300] %}
+    <tr data-s="{{ a.identity }} {{ a.value }} {{ a.kind }} {% for k, v in (loads(a.traits) or {}).items() %}{{ k }}={{ v }} {% endfor %}{{ loads(a.segments)|selectattr('member')|map(attribute='name')|join(' ') }}">
+      <td><a class="mono" href="/identity/{{ a.identity }}?env={{ env }}">{{ a.identity }}</a></td>
+      <td><code style="color:{{ d.colors.get(a.value, 'var(--fg)') }}">{{ a.value }}</code></td>
+      <td><span class="cellrow"><span class="dot {{ 'segment_override' if a.kind=='segment' else 'identity_override' if a.kind=='override' else a.kind }}"></span><span class="xs">{{ a.reason or 'derived · ' ~ a.kind }}</span></span></td>
+      <td class="dim">{{ loads(a.segments)|selectattr('member')|map(attribute='name')|join(', ') or '—' }}</td>
+      <td class="dim">{% for k, v in (loads(a.traits) or {}).items() %}{{ k }}={{ v }}{{ ' · ' if not loop.last }}{% endfor %}</td>
+      <td class="mono dim">{{ a.received_at|ts }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+  {% if d.audience|length > 300 %}<p class="xs dim" style="padding:var(--s3) var(--s4)">first 300 of {{ d.audience|length }}</p>{% endif %}
+</section>
+<script>
+function filterA(q){q=q.toLowerCase();let n=0;
+  document.querySelectorAll('#aud tbody tr').forEach(r=>{const ok=r.dataset.s.toLowerCase().includes(q);r.classList.toggle('hide',!ok);if(ok)n++});
+  document.getElementById('acount').textContent=n}
+</script>
 {% endblock %}
+{% block scripts %}<script src="/static/charts.js"></script><script src="/static/viz.js"></script>{% endblock %}

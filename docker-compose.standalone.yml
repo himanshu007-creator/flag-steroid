@@ -1,0 +1,49 @@
+# flag-steroid on its own, pointed at a Flagsmith you already run.
+#
+#   cp .env.example .env     # fill in the four required values
+#   docker compose -f docker-compose.standalone.yml up -d
+#
+# This file does NOT start Flagsmith. For the full demo stack (Flagsmith + task processor + a demo app)
+# use the default docker-compose.yml instead.
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-password}
+      POSTGRES_DB: steroid
+    volumes: [steroid-pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  steroid:
+    image: ghcr.io/himanshu007-creator/flag-steroid:${STEROID_TAG:-latest}
+    depends_on:
+      postgres: {condition: service_healthy}
+    ports: ["${STEROID_PORT:-8088}:8088"]
+    volumes: [steroid-data:/data]
+    restart: unless-stopped
+    environment:
+      # --- required ---------------------------------------------------------
+      STEROID_DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:-password}@postgres:5432/steroid
+      FLAGSMITH_API_URL: ${FLAGSMITH_API_URL:?set this to your Flagsmith, e.g. https://flags.example.internal}
+      FLAGSMITH_MASTER_API_KEY: ${FLAGSMITH_MASTER_API_KEY:?create one in Flagsmith under Organisation Settings → API Keys}
+      # Flagsmith posts webhooks here, and this is the guardrail URL you hand your alerting.
+      # It must be reachable FROM Flagsmith. If it is on a private network, also set FLAGSMITH_DATABASE_URL
+      # so bootstrap can insert the two webhook rows directly.
+      STEROID_PUBLIC_URL: ${STEROID_PUBLIC_URL:?the URL Flagsmith can reach this container on}
+      # --- recommended ------------------------------------------------------
+      FLAGSMITH_UI_URL: ${FLAGSMITH_UI_URL:-}          # target of every "open in Flagsmith" link
+      FLAGSMITH_DATABASE_URL: ${FLAGSMITH_DATABASE_URL:-}  # read access to the events table; needed to reconcile experiments
+      # --- optional ---------------------------------------------------------
+      STEROID_WEBHOOK_SECRET: ${STEROID_WEBHOOK_SECRET:-}  # generated into /data on first run if unset
+      STEROID_GUARD_TOKEN: ${STEROID_GUARD_TOKEN:-}        # same
+      STEROID_SLACK_WEBHOOK_URL: ${STEROID_SLACK_WEBHOOK_URL:-}  # or set it in Settings
+      STEROID_IDENTITY_RETENTION_DAYS: ${STEROID_IDENTITY_RETENTION_DAYS:-14}
+      STEROID_DEBT_MIN_DAYS: ${STEROID_DEBT_MIN_DAYS:-7}
+
+volumes:
+  steroid-pg:
+  steroid-data:

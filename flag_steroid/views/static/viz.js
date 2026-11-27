@@ -2,6 +2,7 @@
 (function () {
   const live = new Map();
   const v = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const col = c => (typeof c === 'string' && c.startsWith('var(')) ? v(c.slice(4, -1)) : c;
   const T = () => ({ fg: v('--fg'), muted: v('--muted'), dim: v('--dim'), line: v('--line'), surface: v('--surface'), accent: v('--accent'), ok: v('--ok'), warn: v('--warn'), fail: v('--fail'), blue: v('--blue'), violet: v('--violet'), teal: v('--teal'), pink: v('--pink') });
   const mono = 'ui-monospace, Menlo, monospace';
   const base = t => ({ animationDuration: 600, textStyle: { color: t.fg, fontFamily: 'ui-sans-serif, system-ui, sans-serif' }, tooltip: { backgroundColor: t.surface, borderColor: t.line, textStyle: { color: t.fg, fontSize: 12 }, extraCssText: 'box-shadow:' + v('--shadow-2') + ';border-radius:6px' } });
@@ -11,7 +12,7 @@
       return { ...base(t), series: [{ type: 'sankey', layout: 'none', left: 8, right: 92, top: 8, bottom: 8, nodeWidth: 14, nodeGap: 18, draggable: false, emphasis: { focus: 'adjacency' },
         label: { color: t.fg, fontSize: 12, formatter: p => p.name + (p.value != null ? '  ' + p.value : '') },
         lineStyle: { color: 'gradient', opacity: .35, curveness: .5 },
-        data: cfg.nodes.map(n => ({ name: n.name, value: n.value, itemStyle: { color: n.color ? (t[n.color] || n.color) : (pal[n.name.toLowerCase().split(' ')[0]] || t.muted), borderWidth: 0 } })),
+        data: cfg.nodes.map(n => ({ name: n.name, value: n.value, itemStyle: { color: n.color ? (t[n.color] || col(n.color)) : (pal[n.name.toLowerCase().split(' ')[0]] || t.muted), borderWidth: 0 } })),
         links: cfg.links.map(l => ({ source: l.source, target: l.target, value: Math.max(l.value, .0001) })) }] };
     },
     funnel(cfg, t) {
