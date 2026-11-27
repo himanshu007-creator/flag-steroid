@@ -148,6 +148,17 @@ def prune(keep_days: int = typer.Option(30), yes: bool = typer.Option(False, "--
     con.print(f"[green]deleted {p['deleted']} rows[/]" if "deleted" in p else f"[yellow]dry-run: {len(ids)} rows would be deleted; add --yes[/]")
 
 
+@app.command()
+def mcp() -> None:
+    """Serve flag-steroid's insights over MCP on stdio, for Claude Desktop, Claude Code or Cursor.
+
+    The deployed container also serves the same tools at {STEROID_PUBLIC_URL}/mcp over streamable HTTP.
+    """
+    from .mcp_server import stdio
+
+    stdio()
+
+
 notify_app = typer.Typer(help="Slack incoming-webhook target for check transitions, flag diffs and impact lines.")
 app.add_typer(notify_app, name="notify")
 

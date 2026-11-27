@@ -19,6 +19,7 @@ dependencies = [
   "jinja2==3.1.6",
   "python-multipart==0.0.34",
   "pyfiglet>=1.0.4",
+  "mcp>=1.2",
 ]
 
 [project.scripts]

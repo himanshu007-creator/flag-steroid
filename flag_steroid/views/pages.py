@@ -125,6 +125,28 @@ async def landing(request: Request) -> HTMLResponse:
     return await render(request, "landing.html", s=await _stats(), wordmark=WORDMARK, page="home")
 
 
+@router.post("/settings/slack")
+async def settings_slack(url: str = Form(""), action: str = Form("save")):
+    """Set, test or clear the Slack target from the UI. The URL is the secret, so it is stored in
+    steroid_meta and never rendered back; the page only ever shows whether one is set."""
+    from fastapi.responses import RedirectResponse
+
+    from ..notify import slack
+
+    if action == "clear":
+        await slack.set_target(None)
+        return RedirectResponse("/settings?slack=cleared", status_code=303)
+    if action == "test":
+        ok = await slack.post({"text": ":satellite: test from flag-steroid — change, guard and risk notices will arrive here."})
+        return RedirectResponse(f"/settings?slack={'tested' if ok else 'failed'}", status_code=303)
+    url = url.strip()
+    if not url.startswith("https://hooks.slack.com/"):
+        return RedirectResponse("/settings?slack=badurl", status_code=303)
+    await slack.set_target(url)
+    ok = await slack.post({"text": ":white_check_mark: flag-steroid is now posting here."})
+    return RedirectResponse(f"/settings?slack={'saved' if ok else 'savedquiet'}", status_code=303)
+
+
 @router.get("/setup", response_class=HTMLResponse)
 async def setup_page(request: Request) -> HTMLResponse:
     """First-run page for someone who has only set environment variables on a container."""
@@ -309,7 +331,8 @@ async def doctor_page(request: Request, format: str = ""):
 
 @router.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request) -> HTMLResponse:
-    return await render(request, "settings.html", envs=await _envs(), page="settings", **await _config_view())
+    return await render(request, "settings.html", envs=await _envs(), page="settings",
+                        slack_msg=request.query_params.get("slack"), **await _config_view())
 
 
 def _ago(iso: str | None) -> str:

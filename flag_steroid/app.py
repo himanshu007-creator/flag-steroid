@@ -67,6 +67,18 @@ async def _autobootstrap() -> None:
         log.exception("auto-bootstrap failed; run `steroid bootstrap` or see /setup")
 
 
+# The same MCP tools `steroid mcp` serves on stdio, reachable on the deployed container at /mcp.
+# Built before the app so the lifespan below can start its session manager; without that the
+# streamable transport raises "Task group is not initialized" on the first request.
+try:
+    from .mcp_server import http_app as _mcp_http
+
+    _MCP = _mcp_http()
+except Exception:  # pragma: no cover - MCP is optional; the UI must still boot without it
+    _MCP = None
+    logging.getLogger("steroid").warning("MCP transport unavailable", exc_info=True)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.apply_schema()
@@ -78,9 +90,15 @@ async def lifespan(app: FastAPI):
         logging.getLogger("steroid").info("backfilled flag_eval_hourly: %d rows", n)
     tasks = [asyncio.create_task(writer.run()), asyncio.create_task(poller.run()), asyncio.create_task(_guard_loop()),
              asyncio.create_task(_autobootstrap())]
-    yield
-    for t in tasks:
-        t.cancel()
+    try:
+        if _MCP is not None:
+            async with _MCP.router.lifespan_context(_MCP):
+                yield
+        else:
+            yield
+    finally:
+        for t in tasks:
+            t.cancel()
 
 
 app = FastAPI(title="flag-steroid", lifespan=lifespan)
@@ -90,6 +108,9 @@ app.include_router(guard_router)
 app.include_router(ai_router)
 _static = StaticFiles(directory=str(Path(__file__).parent / "views" / "static"))
 app.mount("/static", GZipMiddleware(_static, minimum_size=1024), name="static")
+
+if _MCP is not None:
+    app.mount("/mcp", _MCP)
 
 
 @app.exception_handler(404)

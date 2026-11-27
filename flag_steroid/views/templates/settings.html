@@ -47,6 +47,22 @@
   </table>
 </section>
 
+{% set smsg = {'saved': ('ok', 'Saved. A confirmation was posted to the channel.'),
+               'savedquiet': ('warn', 'Saved, but the test post did not go through. Check the URL.'),
+               'tested': ('ok', 'Test posted.'), 'failed': ('fail', 'Slack rejected the post.'),
+               'cleared': ('ok', 'Slack target removed.'), 'badurl': ('fail', 'That is not a Slack incoming-webhook URL.')} %}
+<section class="card mt3">
+  <div class="hd"><h3>Slack</h3><span class="xs dim">change diffs, guard events, risk and kill-switch notices</span></div>
+  {% if slack_msg and smsg.get(slack_msg) %}<div class="callout {{ smsg[slack_msg][0] }}">{{ smsg[slack_msg][1] }}</div>{% endif %}
+  <form method="post" action="/settings/slack" class="row wrap gap-sm mt3">
+    <input name="url" type="url" placeholder="https://hooks.slack.com/services/…" class="grow" style="min-width:260px" aria-label="Slack incoming webhook URL">
+    <button class="primary sm" name="action" value="save">{{ icon('check', 14) }} save</button>
+    <button class="sm" name="action" value="test">{{ icon('bell', 14) }} send test</button>
+    <button class="ghost sm" name="action" value="clear" onclick="return confirm('Stop posting to Slack?')">clear</button>
+  </form>
+  <p class="xs dim mt2">The URL is the secret, so it is stored in the data volume and never shown again. <code>STEROID_SLACK_WEBHOOK_URL</code> overrides it when set.</p>
+</section>
+
 <section class="cols eq mt3">
 <div class="card"><h3>Appearance</h3><p class="muted small mt2">Follows your system by default. Charts and icons re-theme without a reload.</p>
   <div class="seg mt3" id="themeseg">
