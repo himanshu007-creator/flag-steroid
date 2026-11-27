@@ -6,6 +6,7 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -39,6 +40,33 @@ async def _guard_loop() -> None:
             logging.getLogger("steroid.guard").exception("propagation-lag guard failed")
 
 
+async def _autobootstrap() -> None:
+    """Wire Flagsmith on first boot so a container deploy needs no CLI step.
+
+    bootstrap.run() is idempotent (wire_webhooks checks for an existing webhook before creating one), but we
+    still record a marker so a restart loop cannot hammer the Admin API. Runs only when credentials exist.
+    """
+    log = logging.getLogger("steroid.bootstrap")
+    await asyncio.sleep(3)  # let the schema and the first sync settle
+    try:
+        from .bootstrap import run as bootstrap_run
+        from .config import settings
+
+        s = settings()
+        if not (s.flagsmith_master_api_key or s.credentials().get("token")):
+            log.info("no Flagsmith credentials yet; skipping auto-bootstrap (see /setup)")
+            return
+        done = await db.fetch_one("select value from steroid_meta where key = 'bootstrapped'")
+        if done:
+            return
+        await bootstrap_run(demo=False, env_filter=None, print_sql=False, skip_verify=True)
+        await db.execute("insert into steroid_meta (key, value) values ('bootstrapped', :v) "
+                         "on conflict (key) do update set value = excluded.value", v=datetime.now(UTC).isoformat())
+        log.info("auto-bootstrap complete: webhooks and warehouse wired")
+    except Exception:
+        log.exception("auto-bootstrap failed; run `steroid bootstrap` or see /setup")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.apply_schema()
@@ -48,7 +76,8 @@ async def lifespan(app: FastAPI):
     n = await aggregates.backfill_if_empty()
     if n:
         logging.getLogger("steroid").info("backfilled flag_eval_hourly: %d rows", n)
-    tasks = [asyncio.create_task(writer.run()), asyncio.create_task(poller.run()), asyncio.create_task(_guard_loop())]
+    tasks = [asyncio.create_task(writer.run()), asyncio.create_task(poller.run()), asyncio.create_task(_guard_loop()),
+             asyncio.create_task(_autobootstrap())]
     yield
     for t in tasks:
         t.cancel()

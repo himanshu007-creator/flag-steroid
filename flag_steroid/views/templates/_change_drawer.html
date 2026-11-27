@@ -1,0 +1,31 @@
+{# Full detail for one flag change: diff, risk breakdown, guards that fired. #}
+{% set prev = loads(c.previous_state) or {} %}{% set new = loads(c.new_state) or {} %}{% set risk = loads(c.risk) if c.risk else none %}
+<div class="dhd">{{ icon('changes', 16) }}<h2>{{ c.feature }}</h2>
+  <a class="btn sm" href="/flags/{{ c.feature }}?env={{ c.environment_id }}">{{ icon('arrow-right', 13) }} flag</a>
+  <button class="iconbtn" onclick="closeDetail()" aria-label="Close">{{ icon('x', 16) }}</button></div>
+<div class="dbody">
+  <dl class="kv">
+    <dt>when</dt><dd>{{ c.changed_at|dt }}Z</dd>
+    <dt>who</dt><dd>{{ c.changed_by }}</dd>
+    <dt>environment</dt><dd>{{ c.env }}</dd>
+    <dt>event</dt><dd>{{ c.event_type }}</dd>
+    <dt>moved</dt><dd>{{ c.moved }} identities within 1 h</dd>
+  </dl>
+
+  <h3 class="mt5">Before → after</h3>
+  <table class="t mt2">
+    <tr><th style="width:34%"></th><th>before</th><th>after</th></tr>
+    <tr><td class="muted">value</td><td><code>{{ prev.get('feature_state_value') }}</code></td><td><code>{{ new.get('feature_state_value') }}</code></td></tr>
+    <tr><td class="muted">enabled</td><td>{{ 'on' if prev.get('enabled') else 'off' }}</td><td>{{ 'on' if new.get('enabled') else 'off' }}</td></tr>
+    <tr><td class="muted">scope</td><td colspan="2">{% if new.get('feature_segment') %}segment {{ (new.feature_segment.segment or {}).name }}{% elif new.get('identity') %}identity override{% else %}environment default{% endif %}</td></tr>
+  </table>
+
+  {% if risk %}<h3 class="mt5">Risk {{ risk.score }} · {{ risk.band }}</h3>
+  <p class="small muted mt2">{{ risk.why }}</p>
+  {% set parts = loads(risk.parts) if risk.parts is string else risk.parts %}
+  {% if parts %}<div class="bars mt3">{% for k, v in parts.items() %}<span class="lb">{{ k|replace('_',' ') }}</span><span class="tr"><i style="width:{{ (100 * v / 30)|round if v else 0 }}%"></i></span><span class="v">{{ v }}</span>{% endfor %}</div>{% endif %}
+  {% endif %}
+
+  {% if guards %}<h3 class="mt5">Guards that fired</h3>
+  <div class="stack-sm mt2">{% for g in guards %}<div><span class="pill {{ 'fail' if g.severity=='FAIL' else 'warn' }}">{{ g.guard|replace('_',' ') }}</span><p class="xs dim mt1">{{ g.text|replace('*','') }}</p></div>{% endfor %}</div>{% endif %}
+</div>

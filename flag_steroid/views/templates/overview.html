@@ -9,6 +9,13 @@
   {{ stat(s.failing, 'experiments failing checks', s.exps ~ ' experiment(s) synced') }}
 </section>
 
+<section class="card">
+  <div class="hd"><h3>Health</h3><span class="xs dim">computed from what your flags actually served, not from configuration</span></div>
+  <div class="grid g3">{% for g in gauges %}
+    <a class="gauge" href="{{ g.href }}">{{ ring(g.pct, 92, g.cls) }}<div><div class="lab"><b>{{ g.label }}</b></div><div class="xs dim">{{ g.sub }}</div></div></a>
+  {% endfor %}</div>
+</section>
+
 {% set ok = stack_rows|selectattr('status','equalto','PASS')|list %}
 <section class="cols mt4">
   <div class="card"><div class="hd"><h3>Stack status</h3><a class="xs" href="/doctor">full doctor →</a></div>

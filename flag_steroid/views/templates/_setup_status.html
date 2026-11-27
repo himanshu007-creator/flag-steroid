@@ -1,0 +1,5 @@
+<div class="rows check-list">{% for r in rows %}
+<div class="lrow"><span class="{{ 'glyph-ok' if r.status=='PASS' else 'glyph-warn' if r.status=='WARN' else 'glyph-fail' }}">{{ icon('check' if r.status=='PASS' else 'warn' if r.status=='WARN' else 'x', 15) }}</span>
+  <b>{{ r.name }}</b><span class="muted ellip" title="{{ r.detail }}">{{ r.detail }}</span><span class="pill {{ r.status }}">{{ r.status }}</span></div>
+{% endfor %}</div>
+{% if ok %}<div class="callout ok mt3">Everything is wired. <a href="/overview">Open the console →</a></div>{% endif %}

@@ -72,9 +72,24 @@
     }).catch(done);
     box.addEventListener('click', done);
   }
+  // stamp the layout width onto <html> so scripts/overflow.py can assert no page scrolls sideways
+  function ovf() {
+    const d = document.documentElement; d.dataset.ovf = d.scrollWidth + '|' + d.clientWidth;
+    if (d.scrollWidth <= d.clientWidth + 1) { delete d.dataset.ovfWho; return; }
+    // name the widest element that sticks out, so the fix lands on the cause
+    let worst = null, worstRight = d.clientWidth + 1;
+    document.querySelectorAll('body *').forEach(el => {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.right > worstRight) { worstRight = r.right; worst = el; }
+    });
+    d.dataset.ovfWho = worst ? (worst.tagName.toLowerCase() + '.' + (worst.className || '').toString().split(' ').slice(0, 3).join('.')
+      + ' w=' + Math.round(worst.getBoundingClientRect().width) + ' right=' + Math.round(worstRight)) : '?';
+  }
+  addEventListener('resize', ovf); addEventListener('load', ovf);
+
   function boot(root) { reveal(root); counters(root); lotties(root); }
   applyThemeUI();
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot()); else boot(); intro();
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => boot()); else boot(); intro(); ovf();
   document.body.addEventListener('htmx:afterSwap', e => boot(e.target));
   window.steroidUI = { boot, themeNow };
 })();

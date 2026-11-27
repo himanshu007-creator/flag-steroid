@@ -2,27 +2,37 @@
 {% call page_head('changes', 'What changed, who did it, how risky was it?', 'audit log is a paid tier and carries no before/after; integrations get no diff (#687); no risk, no blast radius, no undo.', 'changes') %}
 <a class="btn sm" href="/changes.csv">{{ icon('download', 14) }} export CSV</a>
 {% endcall %}
-<div class="row between wrap mb3">
+{% if guards %}<section class="card tight mb3"><div class="hd"><h3>Guards fired · 48 h</h3><span class="xs dim">{{ guards|length }}</span></div>
+<div class="stack-sm">{% for g in guards[:6] %}<div class="row gap-sm"><span class="pill {{ 'fail' if g.severity=='FAIL' else 'warn' }}">{{ g.guard|replace('_',' ') }}</span><span class="dim mono xs">{{ g.at|dt }}Z</span><span class="small ellip">{{ g.text|replace('*','')|replace(':rotating_light:','')|replace(':owl:','')|replace(':warning:','')|replace(':1234:','')|replace(':hourglass:','') }}</span></div>{% endfor %}</div></section>{% endif %}
+{% if not rows %}{{ empty('No flag changes received yet', 'Change a flag in Flagsmith; the organisation webhook delivers FLAG_UPDATED with before and after.', '/doctor', 'run doctor', 'changes') }}{% else %}
+<div class="toolbar">
   <div class="seg" id="cseg">
     <button type="button" class="on" data-b="">all <span class="dim">{{ rows|length }}</span></button>
-    <button type="button" data-b="high">high risk</button><button type="button" data-b="medium">medium</button><button type="button" data-b="low">low</button>
+    {% for b in ['high','medium','low'] %}<button type="button" data-b="{{ b }}">{{ b }}</button>{% endfor %}
   </div>
-  <span class="row wrap gap-sm muted xs">guards {{ tip('Five incident-derived guards run on every change: rollout surge, off-hours or unstaged edit, delete of a hot flag, value shape change, and propagation lag.') }} rollout surge · off-hours · hot delete · shape change · propagation lag</span>
+  <span class="small muted">risk 0–100 from traffic, blast radius, flip, environment, hour and staleness {{ tip('Five incident-derived guards also run on every change: rollout surge, off-hours or unstaged edit, delete of a hot flag, value shape change, and propagation lag.') }}</span>
+  <span class="sp"></span><span class="count"><b id="ccount">{{ rows|length }}</b> changes</span>
 </div>
-{% if guards %}<section class="card mb4"><div class="hd"><h3>Guard events · 48 h</h3><span class="xs dim">{{ guards|length }} fired</span></div>
-<div class="stack-sm">{% for g in guards %}<div class="row gap-sm"><span class="pill {{ 'fail' if g.severity=='FAIL' else 'warn' }}">{{ g.guard|replace('_',' ') }}</span><span class="dim mono xs">{{ g.at|dt }}Z</span><span class="small">{{ g.text|replace('*','')|replace(':rotating_light:','')|replace(':owl:','')|replace(':warning:','')|replace(':1234:','')|replace(':hourglass:','') }}</span></div>{% endfor %}</div></section>{% endif %}
-{% if not rows %}{{ empty('No flag changes received yet', 'Change a flag in Flagsmith; the organisation webhook delivers FLAG_UPDATED with before and after.', '/doctor', 'run doctor', 'changes') }}{% endif %}
-<div class="rows" id="crows">{% for c in rows %}{% set prev = loads(c.previous_state) or {} %}{% set new = loads(c.new_state) or {} %}{% set risk = loads(c.risk) if c.risk else none %}
-<div class="lrow change" data-band="{{ risk.band if risk else '' }}">
-  <time>{{ c.changed_at|dt }}Z</time>
-  <div><a class="mono" href="/flags/{{ c.feature }}?env={{ c.environment_id }}">{{ c.feature }}</a>
-    <div class="xs dim">{{ c.env }} · {{ c.changed_by }}</div>
-    {% if risk %}<div class="riskchip mt2" title="{{ risk.parts }}">{{ ring(risk.score, 34, 'fail' if risk.band=='high' else 'warn' if risk.band=='medium' else 'ok', risk.score) }}<span class="xs dim">{{ risk.why }}</span></div>{% endif %}</div>
-  <div><code>{{ prev.get('feature_state_value') }}</code> {{ 'on' if prev.get('enabled') else 'off' }}<span class="arrow">→</span><code>{{ new.get('feature_state_value') }}</code> {{ 'on' if new.get('enabled') else 'off' }}{% if new.get('feature_segment') %} <span class="pill">segment {{ (new.feature_segment.segment or {}).name }}</span>{% endif %}
-    <div class="xs dim mt1">{{ c.event_type }} · moved {{ c.moved }} identities within 1 h</div></div>
-  <div class="right">{% if c.event_type == 'FLAG_UPDATED' and not new.get('feature_segment') and not new.get('identity') and prev %}<form method="post" action="/changes/{{ c.id }}/revert" onsubmit="return confirm('Restore {{ c.feature }} in {{ c.env }} to {{ prev.get('feature_state_value') }} ({{ 'on' if prev.get('enabled') else 'off' }})?')"><button class="sm">{{ icon('refresh', 13) }} revert</button></form>{% endif %}</div>
-</div>{% endfor %}</div>
-<script>document.getElementById('cseg').addEventListener('click',e=>{const b=e.target.closest('button[data-b]');if(!b)return;
-  b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
-  document.querySelectorAll('#crows .change').forEach(r=>r.classList.toggle('hide',!!b.dataset.b&&r.dataset.band!==b.dataset.b))});</script>
+<div class="card pad0"><div class="tablewrap"><table class="dtable" id="ctable">
+  <thead><tr><th style="width:150px">when</th><th style="width:15%">flag</th><th style="width:110px">environment</th><th style="width:66px" class="num">risk</th><th>before → after</th><th style="width:88px"></th></tr></thead>
+  <tbody>{% for c in rows %}{% set prev = loads(c.previous_state) or {} %}{% set new = loads(c.new_state) or {} %}{% set risk = loads(c.risk) if c.risk else none %}
+  <tr class="click" data-band="{{ risk.band if risk else '' }}" onclick="openChange({{ c.id }}, event)">
+    <td class="mono dim">{{ c.changed_at|dt }}Z</td>
+    <td><span class="mono" style="color:var(--accent-text)">{{ c.feature }}</span></td>
+    <td class="dim">{{ c.env }}</td>
+    <td class="num"><span class="pill {{ 'fail' if risk and risk.band=='high' else 'warn' if risk and risk.band=='medium' else 'ok' }}">{{ risk.score if risk else '—' }}</span></td>
+    <td><div class="cellrow"><code>{{ prev.get('feature_state_value') }}</code> <span class="dim xs">{{ 'on' if prev.get('enabled') else 'off' }}</span><span class="arrow">→</span><code>{{ new.get('feature_state_value') }}</code> <span class="dim xs">{{ 'on' if new.get('enabled') else 'off' }}</span>{% if new.get('feature_segment') %}<span class="badge">segment</span>{% endif %}</div></td>
+    <td>{% if c.event_type == 'FLAG_UPDATED' and not new.get('feature_segment') and not new.get('identity') and prev %}<form method="post" action="/changes/{{ c.id }}/revert" onclick="event.stopPropagation()" onsubmit="return confirm('Restore {{ c.feature }} in {{ c.env }} to {{ prev.get('feature_state_value') }} ({{ 'on' if prev.get('enabled') else 'off' }})?')"><button class="sm">{{ icon('refresh', 12) }} revert</button></form>{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+<script>
+document.getElementById('cseg')?.addEventListener('click',e=>{const b=e.target.closest('button[data-b]');if(!b)return;
+  b.parentElement.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));let n=0;
+  document.querySelectorAll('#ctable tbody tr').forEach(r=>{const ok=!b.dataset.b||r.dataset.band===b.dataset.b;r.classList.toggle('hide',!ok);if(ok)n++});
+  document.getElementById('ccount').textContent=n});
+function openChange(id,ev){if(ev.target.closest('form'))return;
+  document.querySelectorAll('#ctable tbody tr').forEach(r=>r.classList.remove('on'));ev.currentTarget.classList.add('on');
+  htmx.ajax('GET','/changes/'+id,{target:'#drawer',swap:'innerHTML'})}
+</script>
 {% endblock %}

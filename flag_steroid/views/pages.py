@@ -115,7 +115,27 @@ async def _stats() -> dict:
 
 @router.get("/", response_class=HTMLResponse)
 async def landing(request: Request) -> HTMLResponse:
+    from fastapi.responses import RedirectResponse
+
+    from ..config import settings as cfg
+
+    c = cfg()
+    if not (c.flagsmith_master_api_key or c.credentials().get("token")):
+        return RedirectResponse("/setup", status_code=307)
     return await render(request, "landing.html", s=await _stats(), wordmark=WORDMARK, page="home")
+
+
+@router.get("/setup", response_class=HTMLResponse)
+async def setup_page(request: Request) -> HTMLResponse:
+    """First-run page for someone who has only set environment variables on a container."""
+    return await render(request, "setup.html", envs=await _envs(), page="", **await _config_view())
+
+
+@router.get("/setup/status", response_class=HTMLResponse)
+async def setup_status() -> HTMLResponse:
+    rows = await doctor.run()
+    return HTMLResponse(T.get_template("_setup_status.html").render(
+        rows=rows, ok=not any(r.status == "FAIL" for r in rows), **T.env.globals))
 
 
 @router.get("/overview", response_class=HTMLResponse)
@@ -126,7 +146,25 @@ async def overview(request: Request) -> HTMLResponse:
     rows = await doctor.run()
     keep = ("Flagsmith API + auth", "task processor", "identity webhooks", "organisation (audit) webhook", "identity webhook traffic (24h)", "Flagsmith DB · events table")
     stack_rows = [r for r in rows if r.name in keep]
-    return await render(request, "overview.html", s=s, stack_rows=stack_rows, page="overview")
+    envs = await _envs()
+    env = int(request.query_params.get("env") or 0) or (envs[0]["id"] if envs else 0)
+    # three health gauges: what share of flags, experiments and recent changes are in good shape
+    cards = await aggregates.flag_cards(env) if env else []
+    healthy = [c for c in cards if c["evals"]]  # "in use" means it actually served traffic, not its lifecycle label
+    exps = await db.fetch_all("select distinct on (experiment_id) status from check_run order by experiment_id, ran_at desc")
+    passing = [e for e in exps if e["status"] == "PASS"]
+    quiet = (await db.fetch_one("select count(*) as n from guard_event where at > now() - interval '48 hours'"))["n"]
+    recent = (await db.fetch_one("select count(*) as n from flag_change where changed_at > now() - interval '48 hours'"))["n"]
+    gauges = [
+        {"pct": round(100 * len(healthy) / len(cards)) if cards else 0, "label": "flags in use",
+         "sub": f"{len(healthy)} of {len(cards)} evaluated in 24 h", "href": f"/flags?env={env}", "cls": "ok" if cards and len(healthy) == len(cards) else "accent"},
+        {"pct": round(100 * len(passing) / len(exps)) if exps else 0, "label": "experiments trusted",
+         "sub": f"{len(passing)} of {len(exps)} pass all 8 checks" if exps else "none synced", "href": "/experiments",
+         "cls": "ok" if exps and len(passing) == len(exps) else "fail" if exps else ""},
+        {"pct": round(100 * max(0, recent - quiet) / recent) if recent else 100, "label": "changes clean",
+         "sub": f"{quiet} guard event(s) on {recent} change(s) · 48 h", "href": "/changes", "cls": "ok" if not quiet else "warn"},
+    ]
+    return await render(request, "overview.html", s=s, stack_rows=stack_rows, gauges=gauges, envs=envs, env=env, page="overview")
 
 
 @router.get("/live", response_class=HTMLResponse)
@@ -375,6 +413,21 @@ async def changes(request: Request) -> HTMLResponse:
                                          e=c["environment_id"], f=c["feature"], t=c["changed_at"]))["n"]
     guards = await db.fetch_all("select * from guard_event where at > now() - interval '48 hours' order by at desc limit 30")
     return await render(request, "changes.html", envs=await _envs(), rows=rows, guards=guards, page="changes")
+
+
+@router.get("/changes/{change_id}", response_class=HTMLResponse)
+async def change_drawer(change_id: int) -> HTMLResponse:
+    """Detail panel for one change: the diff, the risk breakdown and any guard that fired on it."""
+    c = await db.fetch_one("select c.*, e.name as env from flag_change c left join fs_environment e on e.id = c.environment_id where c.id = :i", i=change_id)
+    if not c:
+        return HTMLResponse('<div class="dhd"><h2>Not found</h2></div><div class="dbody"><p class="muted small">That change is gone.</p></div>')
+    c = dict(c)
+    c["moved"] = (await db.fetch_one(
+        "select count(distinct identity) as n from identity_value_change where env_id = :e and feature = :f "
+        "and cause = 'config' and changed_at > :t and changed_at <= :t + interval '1 hour'",
+        e=c["environment_id"], f=c["feature"], t=c["changed_at"]))["n"]
+    guards = await db.fetch_all("select * from guard_event where change_id = :i order by at", i=change_id)
+    return HTMLResponse(T.get_template("_change_drawer.html").render(c=c, guards=guards, **T.env.globals))
 
 
 @router.get("/changes.csv")

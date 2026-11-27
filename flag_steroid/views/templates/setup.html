@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% from "_ui.html" import page_head %}{% block title %}flag-steroid · Setup{% endblock %}{% block crumb %}Setup{% endblock %}{% block body %}
+{{ page_head('setup', 'Point flag-steroid at your Flagsmith', '', 'rocket') }}
+<section class="card">
+  <div class="hd"><h3>Step 1 · set these on the container</h3><span class="xs dim">{{ env_rows|selectattr('ok')|list|length }} of {{ env_rows|length }} set</span></div>
+  <p class="muted small">Deploy the image, set the variables, restart. There is no CLI step: flag-steroid wires both Flagsmith webhooks itself on first boot.</p>
+  <table class="t mt3">
+    <tr><th style="width:38%">environment variable</th><th style="width:16%">state</th><th>what it is for</th></tr>
+    {% for c in env_rows %}<tr>
+      <td><span class="row gap-sm"><span class="dot {{ 'PASS' if c.ok else ('FAIL' if c.required else 'none') }}"></span><code class="ellip" title="{{ c.env }}">{{ c.env }}</code></span></td>
+      <td>{% if c.ok %}<span class="pill ok">set</span>{% elif c.required %}<span class="pill fail">required</span>{% else %}<span class="pill">optional</span>{% endif %}</td>
+      <td class="dim">{{ c.hint }}</td>
+    </tr>{% endfor %}
+  </table>
+  <div class="row between mt4"><span class="xs dim">docker run</span><button class="ghost sm" onclick="copy('run',this)">{{ icon('copy', 13) }} copy</button></div>
+  <pre class="code mt2" id="run">docker run -d --name flag-steroid -p 8088:8088 -v steroid-data:/data \
+  -e FLAGSMITH_API_URL=https://flags.your-company.internal \
+  -e FLAGSMITH_MASTER_API_KEY=... \
+  -e STEROID_PUBLIC_URL=http://flag-steroid.internal:8088 \
+  -e STEROID_DATABASE_URL=postgresql://user:pass@host:5432/steroid \
+  -e FLAGSMITH_UI_URL=https://flags.your-company.internal \
+  ghcr.io/himanshu007-creator/flag-steroid:latest</pre>
+  <p class="xs dim mt2">On Porter, Railway or Fly: pick the image and tag, paste the same variables into the environment panel, and mount a volume at <code>/data</code>. Nothing else is needed.</p>
+</section>
+
+<section class="card mt3">
+  <div class="hd"><h3>Step 2 · watch it come up</h3><button class="ghost sm" hx-get="/setup/status" hx-target="#st" hx-swap="innerHTML">{{ icon('refresh', 13) }} re-check</button></div>
+  <div id="st" hx-get="/setup/status" hx-trigger="load, every 5s" hx-swap="innerHTML"></div>
+</section>
+{% endblock %}
