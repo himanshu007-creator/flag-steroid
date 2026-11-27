@@ -1,17 +1,20 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head, empty, stat %}{% block title %}flag-steroid · Drift{% endblock %}{% block body %}
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, tip %}{% block title %}flag-steroid · Drift{% endblock %}{% block body %}
 {{ page_head('drift', 'Do my environments agree?', 'Compare Environments exists, but nothing watches it: "QA tested a path production never ran".', 'drift') }}
 {% if d.envs|length < 2 %}{{ empty('Only one environment in this project', 'Drift needs two or more environments. The demo seeds Development only; add Production in Flagsmith and the sync picks it up within 60 s.', '/doctor', 'run doctor', 'drift', 'drift-split') }}
 {% else %}
-<section class="grid g3">
-  {{ stat(d.drifted, 'flags differ across environments', d.rows|length ~ ' flags compared') }}
-  {{ stat(d.envs|length, 'environments compared', d.envs|map(attribute='name')|join(' · ')) }}
-  {{ stat((d.rows|length) - d.drifted, 'flags in agreement', 'same value and state everywhere') }}
-</section>
-<section class="card mt4">
-  <div class="hd"><h3>Flag × environment</h3><span class="row gap-sm xs dim"><span class="sw" style="background:color-mix(in srgb,var(--warn) 35%,transparent)"></span>drifted<span class="sw" style="background:var(--surface-2)"></span>agrees</span></div>
-  <table class="t matrix"><tr><th>flag</th>{% for e in d.envs %}<th>{{ e.name }}</th>{% endfor %}<th>last change</th></tr>
-  {% for r in d.rows %}<tr><td><a class="mono" href="/flags/{{ r.feature }}">{{ r.feature }}</a>{% if r.drifted %} <span class="pill warn">drift</span>{% endif %}</td>
-  {% for c in r.cells %}<td class="{{ 'drift' if r.drifted else 'same' }}">{% if c.state %}<span class="row gap-sm"><span class="dot {{ 'PASS' if c.state.enabled else 'none' }}" title="{{ 'on' if c.state.enabled else 'off' }}"></span><code>{{ c.state.value }}</code></span>{% if c.state.segment_overrides %}<div class="xs dim">+{{ c.state.segment_overrides }} override{{ 's' if c.state.segment_overrides != 1 }}</div>{% endif %}{% else %}<span class="dim">missing</span>{% endif %}</td>{% endfor %}
-  <td class="xs dim">{% if r.since %}{{ r.since|dt }}Z<div>by {{ r.who }}</div>{% else %}—{% endif %}</td></tr>{% endfor %}</table>
-</section>{% endif %}
+<div class="toolbar">
+  <span class="row gap-sm"><span class="pill {{ 'warn' if d.drifted else 'ok' }}">{{ d.drifted }} drifted</span><span class="pill">{{ (d.rows|length) - d.drifted }} agree</span></span>
+  <span class="small muted">{{ d.envs|map(attribute='name')|join(' vs ') }} {{ tip('A flag drifts when its value, its on/off state or its override count differs between environments. The last change is the most recent edit to that flag in any environment.') }}</span>
+  <span class="sp"></span><span class="count"><b>{{ d.rows|length }}</b> flags compared</span>
+</div>
+<div class="card pad0"><div class="tablewrap"><table class="dtable matrix">
+  <thead><tr><th style="width:22%">flag</th>{% for e in d.envs %}<th>{{ e.name }}</th>{% endfor %}<th style="width:24%">last change</th></tr></thead>
+  <tbody>{% for r in d.rows %}<tr>
+    <td><span class="cellrow"><a class="mono" href="/flags/{{ r.feature }}">{{ r.feature }}</a>{% if r.drifted %}<span class="badge" style="color:var(--warn);border-color:var(--warn)">drift</span>{% endif %}</span></td>
+    {% for c in r.cells %}<td class="{{ 'drift' if r.drifted else 'same' }}">{% if c.state %}<span class="cellrow"><span class="dot {{ 'PASS' if c.state.enabled else 'none' }}" title="{{ 'on' if c.state.enabled else 'off' }}"></span><code>{{ c.state.value }}</code>{% if c.state.segment_overrides %}<span class="badge">+{{ c.state.segment_overrides }}</span>{% endif %}</span>{% else %}<span class="dim">missing</span>{% endif %}</td>{% endfor %}
+    <td class="dim">{% if r.since %}{{ r.since|dt }}Z · {{ r.who }}{% else %}—{% endif %}</td>
+  </tr>{% endfor %}</tbody>
+</table></div></div>
+<p class="xs dim mt2">A <span class="badge">+1</span> marks segment overrides sitting above the environment default. Two environments can show the same default and still serve different values because of them.</p>
+{% endif %}
 {% endblock %}

@@ -5,10 +5,10 @@
 <section class="card">
   <div class="hd"><h3>How the kill-switch works</h3><span class="xs dim">one path, four steps {{ tip('flag-steroid never re-enables a flag. Turning it back on is always a human in Flagsmith, so a flapping alert cannot flip your flag on and off.') }}</span></div>
   <div class="flow mt3">
-    <div class="node"><div class="picto">{{ icon('bell', 20) }}</div><b>Your alert fires</b><p class="xs muted">Alertmanager, Grafana, Sentry or any JSON</p></div>
-    <div class="node"><div class="picto">{{ icon('guard', 20) }}</div><b>flag-steroid checks</b><p class="xs muted">is that flag armed here?</p><span class="pill {{ 'accent' if armed_any else '' }}">{{ armed_any|length }} armed</span></div>
-    <div class="node"><div class="lottie picto-lot" data-lottie="/static/lottie/kill-switch.json" style="height:46px;width:46px;margin:0 auto var(--s2)"><div class="fallback picto">{{ icon('x', 20) }}</div></div><b>Flag switched off</b><p class="xs muted">environment default, via the Admin API</p><span class="pill {{ 'fail' if armed_live else 'warn' }}">{{ armed_live|length }} live · {{ (armed_any|length) - (armed_live|length) }} dry-run</span></div>
-    <div class="node"><div class="picto">{{ icon('external', 20) }}</div><b>Slack gets the receipt</b><p class="xs muted">you re-enable by hand</p>{% if actions %}<span class="pill">last {{ actions[0].at|ts }}Z</span>{% endif %}</div>
+    <div class="node"><div class="picto">{{ icon('bell', 20) }}</div><b>Your alert fires</b></div>
+    <div class="node"><div class="picto">{{ icon('guard', 20) }}</div><b>Is it armed?</b><span class="pill {{ 'accent' if armed_any else '' }}">{{ armed_any|length }} armed</span></div>
+    <div class="node"><div class="lottie picto-lot" data-lottie="/static/lottie/kill-switch.json" style="height:46px;width:46px;margin:0 auto var(--s2)"><div class="fallback picto">{{ icon('x', 20) }}</div></div><b>Flag switched off</b><span class="pill {{ 'fail' if armed_live else 'warn' }}">{{ armed_live|length }} live · {{ (armed_any|length) - (armed_live|length) }} dry-run</span></div>
+    <div class="node"><div class="picto">{{ icon('external', 20) }}</div><b>Slack, then you re-enable</b>{% if actions %}<span class="pill">last {{ actions[0].at|ts }}Z</span>{% endif %}</div>
   </div>
 </section>
 
@@ -68,7 +68,7 @@ Tag the issue (or the SDK scope) with:
         <select name="feature" aria-label="flag to test">{% for a in arms %}<option>{{ a.feature }}</option>{% else %}{% for f in feats|unique(attribute='name') %}<option>{{ f.name }}</option>{% endfor %}{% endfor %}</select>
         <button class="sm">{{ icon('play', 14) }} send test alert</button>
         <span id="tbusy" class="htmx-indicator xs dim">sending…</span>
-        <span class="xs dim">always a dry run, whatever the arm says</span>
+        <span class="tipi" data-tip="The test always runs as a dry run, whatever the arm says, so it never touches Flagsmith.">i</span>
       </form>
     </div>
   </div>

@@ -6,17 +6,18 @@
   <input type="hidden" name="env" value="{{ env }}">
   <button class="primary">{{ icon('refresh', 14) }} replay</button>
 </form>
-<section class="cols eq mt4">
+<section class="cols eq">
   <div class="card"><div class="hd"><h3>Latest value flips</h3><span class="xs dim">newest first</span></div>
-    {% if not flips %}<div class="empty"><div class="lottie" data-lottie="/static/lottie/flag-flip.json" style="height:130px;width:180px"><div class="fallback picto">{{ icon('identities', 22) }}</div></div><b>Nothing has flipped yet</b>A flip is recorded when the same identity evaluates the same flag to a different value.</div>
-    {% else %}<ul class="tl">{% for c in flips %}<li class="{{ c.cause }}"><time>{{ c.changed_at|dt }}Z</time>
+    {% if not flips %}<div class="empty"><div class="lottie" data-lottie="/static/lottie/flag-flip.json" style="height:120px;width:170px"><div class="fallback picto">{{ icon('identities', 22) }}</div></div><b>Nothing has flipped yet</b>A flip is recorded when the same identity evaluates the same flag to a different value.</div>
+    {% else %}<ul class="tl">{% for c in flips[:12] %}<li class="{{ c.cause }}"><time>{{ c.changed_at|dt }}Z</time>
       <a class="mono" href="/identity/{{ c.identity }}?env={{ env }}">{{ c.identity }}</a> · <b>{{ c.feature }}</b>
-      <code>{{ c.old_value }}</code><span class="arrow">→</span><code>{{ c.new_value }}</code> {{ cause(c.cause) }}</li>{% endfor %}</ul>{% endif %}
+      <code>{{ c.old_value }}</code><span class="arrow">→</span><code>{{ c.new_value }}</code> {{ cause(c.cause) }}</li>{% endfor %}</ul>
+    {% if flips|length > 12 %}<p class="xs dim mt3">showing the 12 most recent of {{ flips|length }}</p>{% endif %}{% endif %}
   </div>
   <div class="card"><div class="hd"><h3>Most active · 24 h</h3><span class="xs dim">evaluations per identity</span></div>
     {% if not active %}<p class="muted small">No evaluations in the last 24 hours.</p>
-    {% else %}{% set brows = [] %}{% for a in active %}{% if brows.append((a.identity, a.n, a.n ~ ' evals')) %}{% endif %}{% endfor %}{{ bars_h(brows) }}
-    <div class="row wrap gap-sm mt3">{% for a in active %}<a class="chip" href="/identity/{{ a.identity }}?env={{ env }}"><b>{{ a.identity }}</b>{{ a.n }}</a>{% endfor %}</div>{% endif %}
+    {% else %}{% set brows = [] %}{% for a in active[:8] %}{% if brows.append((a.identity, a.n, a.n)) %}{% endif %}{% endfor %}{{ bars_h(brows) }}
+    {% if active|length > 8 %}<div class="row wrap gap-sm mt4">{% for a in active[8:] %}<a class="chip" href="/identity/{{ a.identity }}?env={{ env }}">{{ a.identity }} <b>{{ a.n }}</b></a>{% endfor %}</div>{% endif %}{% endif %}
   </div>
 </section>
 {% endblock %}
