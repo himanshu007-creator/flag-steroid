@@ -26,7 +26,7 @@ docker run -d --name flag-steroid -p 8088:8088 -v steroid-data:/data \
   ghcr.io/himanshu007-creator/flag-steroid:latest
 ```
 
-On Porter, Railway, Fly or Render: pick the image and tag, paste the same variables into the environment panel, mount a volume at `/data`, deploy. Nothing else.
+On Porter, Railway, Fly or Render: pick the image and tag, paste the same variables into the environment panel, mount a volume at `/data`, deploy. Nothing else. Full guide including the private-network case: **[setup.md](setup.md)**.
 
 | variable | required | what it is for |
 |---|---|---|
@@ -39,7 +39,9 @@ On Porter, Railway, Fly or Render: pick the image and tag, paste the same variab
 | `STEROID_WEBHOOK_SECRET` | no | HMAC verified on every incoming webhook; generated on first run if unset |
 | `STEROID_SLACK_WEBHOOK_URL` | no | or set it in Settings, which also sends a test message |
 
-Flagsmith refuses webhook URLs on private networks (`validate_no_internal_address`, no allowlist yet). If your `STEROID_PUBLIC_URL` is internal, set `FLAGSMITH_DATABASE_URL` too and bootstrap inserts the two webhook rows directly, or run `steroid bootstrap --print-sql` and paste them yourself.
+Flagsmith refuses webhook URLs on private networks (`validate_no_internal_address`, no allowlist yet). If your `STEROID_PUBLIC_URL` is internal, set `FLAGSMITH_DATABASE_URL` too and bootstrap inserts the two webhook rows directly, or run `steroid bootstrap --print-sql` and paste them yourself. [setup.md](setup.md) covers all three routes.
+
+flag-steroid only, with a Postgres for it, pointed at your Flagsmith: `docker compose -f docker-compose.standalone.yml up -d`.
 
 ### Or try the whole stack in 60 seconds
 
