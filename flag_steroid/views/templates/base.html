@@ -1,23 +1,31 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{% block title %}flag-steroid{% endblock %}</title><link rel="stylesheet" href="/static/app.css">
-<script src="/static/htmx.min.js"></script><script src="/static/sse.js"></script></head><body>
-<header class="top"><a class="brand" href="/"><i></i>flag-steroid</a>
-<nav class="main">{% for href, label, key in [('/overview','Overview','overview'),('/flags','Flags','flags'),('/live','Live','live'),('/identities','Identities','identities'),('/experiments','Experiments','experiments'),('/changes','Changes','changes'),('/whatif','What-if','whatif'),('/debt','Debt','debt'),('/drift','Drift','drift'),('/guard','Guardrail','guard'),('/doctor','Doctor','doctor'),('/settings','Settings','settings')] %}<a href="{{ href }}" class="{{ 'on' if page==key }}">{{ label }}</a>{% endfor %}</nav>
-<div class="tools">{% if stack %}<a class="status-pill" href="/doctor" title="{{ stack.detail }}"><span class="dot {{ stack.status }}"></span>{{ stack.label }}</a>{% endif %}<button class="ghost sm" onclick="openK()"><kbd>⌘K</kbd> ask</button></div></header>
-<main>{% block body %}{% endblock %}<div class="foot">counts are observed remote-eval identities · local evaluation and /flags/ calls never reach the identity webhook</div></main>
+<title>{% block title %}flag-steroid{% endblock %}</title>
+<script>(function(){try{var q=new URLSearchParams(location.search).get('theme');var t=q||localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;var s=localStorage.getItem('side');if(s)document.documentElement.dataset.side=s}catch(e){}})()</script>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/htmx.min.js"></script><script src="/static/sse.js"></script>{% block head %}{% endblock %}</head><body>
+{% set cur = (NAV|selectattr(1, 'equalto', page)|list)|first %}
+<div class="shell">
+<aside class="side" id="side">
+  <a class="brand" href="/"><i>fs</i><span class="txt">flag-steroid</span></a>
+  <nav>{% set ns = namespace(g='') %}{% for g, key, label, href, ic, tip in NAV %}{% if g != ns.g %}{% set ns.g = g %}<div class="grp">{{ g }}</div>{% endif %}<a href="{{ href }}{% if env and key not in ('doctor','settings','drift','experiments') %}?env={{ env }}{% endif %}" class="item {{ 'on' if page==key }}" data-tip="{{ label }}" title="{{ tip }}">{{ icon(ic, 18) }}<span class="lbl">{{ label }}</span></a>{% endfor %}</nav>
+  <div class="foot"><span class="ver">v{{ VERSION }}</span><a class="iconbtn" href="https://github.com/himanshu007-creator/flag-steroid" title="GitHub" target="_blank" rel="noopener">{{ icon('external', 16) }}</a><button class="iconbtn collapse" onclick="toggleSide()" title="Collapse sidebar">{{ icon('chevron-left', 16) }}</button></div>
+</aside>
+<div class="scrim" onclick="closeDrawer()"></div>
+<div class="content">
+<header class="top">
+  <button class="iconbtn only-mobile" onclick="openDrawer()" aria-label="Menu">{{ icon('menu', 18) }}</button>
+  <div class="crumb">{% if cur %}<span class="grp">{{ cur[0] }}</span><span class="sep">›</span><span>{{ cur[2] }}</span>{% else %}<span>{% block crumb %}Home{% endblock %}</span>{% endif %}</div>
+  <div class="tools">
+    {% if envs and envs|length > 1 and page not in ('home','doctor','settings','drift') %}<label class="envsel">env <select onchange="setEnv(this.value)">{% for e in envs %}<option value="{{ e.id }}" {{ 'selected' if e.id==env }}>{{ e.name }}</option>{% endfor %}</select></label>{% endif %}
+    {% if stack %}<a class="status-pill" href="/doctor" title="{{ stack.detail }}"><span class="dot {{ stack.status }}"></span>{{ stack.label }}</a>{% endif %}
+    <button class="iconbtn" onclick="toggleTheme()" title="Toggle theme" aria-label="Toggle theme"><span class="only-dark">{{ icon('sun', 18) }}</span><span class="only-light">{{ icon('moon', 18) }}</span></button>
+    <button class="ghost sm" onclick="openK()"><kbd>⌘K</kbd> ask</button>
+  </div>
+</header>
+<main>{% block body %}{% endblock %}</main>
+</div></div>
 <dialog id="k"><input id="kq" placeholder="go to… or ask: which experiment is failing and why?" autocomplete="off"><div id="kr" class="small muted">search flags, identities, experiments · <kbd>Enter</kbd> asks (needs an AI key in Settings, else fuzzy search)</div></dialog>
-<script>
-function aiHeaders(){const h={};const m={key:'X-AI-Key',provider:'X-AI-Provider',model:'X-AI-Model',base:'X-AI-Base-URL'};for(const k in m){const v=sessionStorage.getItem('ai_'+k);if(v)h[m[k]]=v}return h}
-document.body.addEventListener('htmx:configRequest',e=>{Object.assign(e.detail.headers,aiHeaders())});
-const K=document.getElementById('k'),KQ=document.getElementById('kq'),KR=document.getElementById('kr');
-function openK(){K.showModal();KQ.focus()}
-document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();K.open?K.close():openK()}});
-const ENV=new URLSearchParams(location.search).get('env')||'{{ env|default(1) }}';
-function items(d){return (d.matches||[]).map(m=>'<a class="kitem" href="'+m.href+'"><span class="muted">'+m.kind+'</span> '+m.label+'</a>').join('')}
-async function ask(q){const r=await fetch('/ai/ask',{method:'POST',headers:{'content-type':'application/json',...aiHeaders()},body:JSON.stringify({q,env:ENV})});const d=await r.json();let h='';
- if(d.mode==='ai'){h+='<div class="ai"><b>AI</b> '+d.answer.replace(/</g,'&lt;')+'<div class="muted small">read-only tool '+d.tool+' '+JSON.stringify(d.args)+' · '+d.usage.model+' · '+d.usage.input+' in / '+d.usage.output+' out</div></div>'}
- if(d.error)h+='<div class="muted small">'+d.error+'</div>';KR.innerHTML=(h+items(d))||'<span class="muted">no matches</span>'}
-let t;KQ.addEventListener('input',()=>{clearTimeout(t);t=setTimeout(()=>fetch('/ai/ask',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({q:KQ.value,env:ENV})}).then(r=>r.json()).then(d=>{KR.innerHTML=items(d)||'<span class="muted">no matches — press Enter to ask</span>'}),150)});
-KQ.addEventListener('keydown',e=>{if(e.key==='Enter'){KR.innerHTML='<span class="muted">asking…</span>';ask(KQ.value)}});
-function copy(id,btn){navigator.clipboard.writeText(document.getElementById(id).textContent);const o=btn.textContent;btn.textContent='copied';setTimeout(()=>btn.textContent=o,1500)}
-</script></body></html>
+<script>const ENV=new URLSearchParams(location.search).get('env')||'{{ env|default(1) }}';</script>
+<script src="/static/ui.js"></script>
+{% block scripts %}{% endblock %}
+</body></html>

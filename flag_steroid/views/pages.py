@@ -9,6 +9,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 
 from .. import db, doctor
 from ..checks import runner
@@ -24,11 +25,49 @@ except Exception:  # pragma: no cover
 
 router = APIRouter()
 T = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
+
+# Sidebar: (group, key, label, href, icon, one-line answer). Breadcrumb and nav render from this.
+NAV = [
+    ("Observe", "overview", "Overview", "/overview", "overview", "Everything at a glance"),
+    ("Observe", "flags", "Flags", "/flags", "flags", "What is on, for whom, right now"),
+    ("Observe", "live", "Live", "/live", "live", "Evaluations as they happen"),
+    ("Observe", "identities", "Identities", "/identities", "identities", "Why did this user flip?"),
+    ("Experiment", "experiments", "Experiments", "/experiments", "experiments", "Can I trust these results?"),
+    ("Govern", "changes", "Changes", "/changes", "changes", "What changed, how risky, undo it"),
+    ("Govern", "debt", "Debt", "/debt", "debt", "Which flags can I delete?"),
+    ("Govern", "drift", "Drift", "/drift", "drift", "Do my environments agree?"),
+    ("Govern", "guard", "Guardrail", "/guard", "guard", "Kill switch driven by your alerts"),
+    ("Plan", "whatif", "What-if", "/whatif", "whatif", "Who would this rule hit?"),
+    ("System", "doctor", "Doctor", "/doctor", "doctor", "Is the wiring healthy?"),
+    ("System", "settings", "Settings", "/settings", "settings", "Connection, AI key, appearance"),
+]
+_ICONS: dict[str, str] = {}
+_ICON_DIR = Path(__file__).with_name("static") / "icons"
+
+
+def icon(name: str, size: int = 18, cls: str = "") -> str:
+    """Inline an animated SVG icon (generativeicons.com, MIT, currentColor). Cached per process; missing icon renders nothing."""
+    if name not in _ICONS:
+        f = _ICON_DIR / f"{name}.svg"
+        _ICONS[name] = f.read_text() if f.exists() else ""
+    svg = _ICONS[name]
+    return f'<span class="ico {cls}" style="width:{size}px;height:{size}px" aria-hidden="true">{svg}</span>' if svg else ""
+
+
+try:
+    from importlib.metadata import version as _v
+
+    VERSION = _v("flag-steroid")
+except Exception:  # pragma: no cover
+    VERSION = "dev"
 T.env.filters["ts"] = lambda d: d.strftime("%H:%M:%S") if isinstance(d, datetime) else (d or "")
 T.env.filters["dt"] = lambda d: d.strftime("%Y-%m-%d %H:%M:%S") if isinstance(d, datetime) else (d or "")
 T.env.globals["ladder"] = why.ladder
 T.env.filters["int_ts"] = lambda d: int(d.timestamp()) if isinstance(d, datetime) else d
 T.env.globals["loads"] = lambda v: v if isinstance(v, (dict, list)) else json.loads(v or "null")
+T.env.globals["icon"] = lambda name, size=18, cls="": Markup(icon(name, size, cls))
+T.env.globals["NAV"] = NAV
+T.env.globals["VERSION"] = VERSION
 
 
 async def _envs() -> list[dict]:
@@ -38,6 +77,12 @@ async def _envs() -> list[dict]:
 async def render(request: Request, name: str, **ctx) -> HTMLResponse:
     ctx.setdefault("stack", await _stack())
     ctx.setdefault("fs_ui", links.ui())
+    ctx.setdefault("envs", await _envs())
+    if not ctx.get("env"):
+        try:
+            ctx["env"] = int(request.query_params.get("env") or 0) or (ctx["envs"][0]["id"] if ctx["envs"] else 0)
+        except ValueError:
+            ctx["env"] = ctx["envs"][0]["id"] if ctx["envs"] else 0
     return T.TemplateResponse(request, name, ctx)
 
 
@@ -284,7 +329,9 @@ async def whatif_page(request: Request, env: int = 0, seg: int | None = None) ->
     active = [c for c in conds if c]
     r = await aggregates.whatif(env, active, seg) if active else None
     segments = await db.fetch_all("select s.id, s.name from fs_segment s join fs_environment e on e.project_id = s.project_id where e.id = :e and s.name not like 'experiment-%' order by s.name", e=env)
-    return await render(request, "whatif.html", envs=envs, env=env, keys=await aggregates.trait_keys(env), ops=R.OPERATORS, conds=conds, seg=seg, segments=segments, r=r, page="whatif")
+    keys = await aggregates.trait_keys(env)
+    samples = {k["key"]: list(k["sample"] or []) for k in keys}
+    return await render(request, "whatif.html", envs=envs, env=env, keys=keys, samples=samples, ops=R.OPERATORS, conds=conds, seg=seg, segments=segments, r=r, page="whatif")
 
 
 @router.get("/debt", response_class=HTMLResponse)

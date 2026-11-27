@@ -249,8 +249,8 @@ async def whatif(env_id: int, conditions: list[dict], current_segment_id: int | 
             gained.append({"identity": r["identity"], "traits": traits})
         if c and not p:
             lost.append({"identity": r["identity"], "traits": traits})
-    return {"total": len(snap), "matches": len(hits), "sample": hits[:5], "now": now_hits if now_rules is not None else None,
-            "gained": len(gained), "lost": len(lost), "gained_sample": gained[:5], "lost_sample": lost[:5]}
+    return {"total": len(snap), "matches": len(hits), "sample": hits[:12], "now": now_hits if now_rules is not None else None,
+            "gained": len(gained), "lost": len(lost), "gained_sample": gained[:12], "lost_sample": lost[:12]}
 
 
 async def debt(env_id: int, days: int = 30) -> list[dict]:

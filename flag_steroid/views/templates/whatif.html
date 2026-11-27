@@ -1,20 +1,52 @@
-{% extends "base.html" %}{% from "_ui.html" import page_head %}{% block title %}flag-steroid · What-if{% endblock %}{% block body %}
-{{ page_head('what-if', 'If I save this rule, who gets hit?', 'you find out after saving. LaunchDarkly\'s Audience view is post-hoc too; nobody estimates at save time.') }}
-<section class="cols"><div class="card"><h3>Proposed rule</h3>
-<form method="get" class="grid" style="gap:8px;margin-top:10px">
-<input type="hidden" name="env" value="{{ env }}">
-{% for i in range(3) %}<div class="row"><select name="p{{ i }}"><option value="">— trait —</option>{% for k in keys %}<option value="{{ k.key }}" {{ 'selected' if conds[i] and conds[i].property==k.key }}>{{ k.key }} ({{ k.identities }} ids, {{ k.distinct_values }} values)</option>{% endfor %}</select>
-<select name="o{{ i }}">{% for op in ops %}<option {{ 'selected' if conds[i] and conds[i].operator==op }}>{{ op }}</option>{% endfor %}</select>
-<input name="v{{ i }}" placeholder="value" value="{{ conds[i].value if conds[i] else '' }}"></div>{% endfor %}
-<div class="row"><label class="small muted">compare with segment <select name="seg"><option value="">— none —</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if seg==s.id }}>{{ s.name }}</option>{% endfor %}</select></label><button class="primary">estimate</button></div></form>
-<p class="xs dim" style="margin-top:8px">Rules are ANDed; same operator semantics as Flagsmith's engine (no percentage split). Replayed against the latest traits of every identity seen in 14 days.</p>
-<h3 style="margin-top:14px">Traits seen</h3><table class="t"><tr><th>trait</th><th class="right">identities</th><th>sample values</th></tr>{% for k in keys %}<tr><td class="mono">{{ k.key }}</td><td class="right mono">{{ k.identities }}</td><td class="small muted">{{ k.sample|join(', ') }}</td></tr>{% endfor %}</table></div>
-<div>{% if r %}<div class="card"><h3>Estimate</h3>
-<div class="row" style="gap:18px;margin-top:10px;align-items:flex-end"><div><div class="mono" style="font-size:34px;font-weight:700;color:var(--accent)">{{ r.matches }}</div><div class="muted small">of {{ r.total }} observed identities ({{ (100 * r.matches / r.total)|round if r.total else 0 }} %)</div></div>
-{% if r.now is not none %}<div><div class="mono" style="font-size:22px;font-weight:700">{{ r.now }} → {{ r.matches }}</div><div class="muted small">vs the segment today · <span class="glyph-ok">+{{ r.gained }}</span> gained · <span class="glyph-fail">−{{ r.lost }}</span> lost</div></div>{% endif %}</div>
-<div class="hbar" style="height:10px;margin-top:12px"><span style="width:{{ (100 * r.matches / r.total) if r.total else 0 }}%;background:var(--accent)"></span></div>
-<h3 style="margin-top:14px">Sample of who would match</h3><table class="t">{% for h in r.sample %}<tr><td><a class="mono" href="/identity/{{ h.identity }}?env={{ env }}">{{ h.identity }}</a></td><td class="small">{% for k, v in h.traits.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td></tr>{% else %}<tr><td class="muted">nobody</td></tr>{% endfor %}</table>
-{% if r.gained_sample %}<h3 style="margin-top:12px">Newly reached</h3><table class="t">{% for h in r.gained_sample %}<tr><td><a class="mono" href="/identity/{{ h.identity }}?env={{ env }}">{{ h.identity }}</a></td><td class="small">{% for k, v in h.traits.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td></tr>{% endfor %}</table>{% endif %}
-{% if r.lost_sample %}<h3 style="margin-top:12px">Would drop out</h3><table class="t">{% for h in r.lost_sample %}<tr><td><a class="mono" href="/identity/{{ h.identity }}?env={{ env }}">{{ h.identity }}</a></td><td class="small">{% for k, v in h.traits.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td></tr>{% endfor %}</table>{% endif %}
-<p class="xs dim" style="margin-top:10px">Estimate from observed remote-eval identities; users who never evaluated remotely are not counted.</p></div>{% else %}<div class="empty"><b>Pick a trait, an operator and a value</b>Then see how many real identities the rule would reach before you save it in Flagsmith.</div>{% endif %}</div></section>
+{% extends "base.html" %}{% from "_ui.html" import page_head, empty, tip, ring %}{% block title %}flag-steroid · What-if{% endblock %}
+{% block head %}<script src="/static/vendor/echarts.min.js" defer></script>{% endblock %}
+{% block body %}
+{{ page_head('what-if', 'If I save this rule, who gets hit?', 'you find out after saving. LaunchDarkly\'s Audience view is post-hoc too; nobody estimates at save time.', 'whatif') }}
+{% set opname = {'EQUAL':'is','NOT_EQUAL':'is not','CONTAINS':'contains','NOT_CONTAINS':'does not contain','GREATER_THAN':'>','GREATER_THAN_INCLUSIVE':'≥','LESS_THAN':'<','LESS_THAN_INCLUSIVE':'≤','REGEX':'matches regex','IN':'is one of','IS_SET':'is set','IS_NOT_SET':'is not set','MODULO':'modulo'} %}
+{% set nrows = (conds|select|list|length) or 1 %}
+<section class="cols wide tight">
+<div class="card">
+  <div class="hd"><h3>Proposed rule</h3><span class="xs dim">same operators as Flagsmith's engine {{ tip('Rules are ANDed, no percentage split. Replayed against the latest traits of every identity seen in 14 days. Identities that only evaluate locally are not counted.') }}</span></div>
+  <form id="rule" method="get" hx-get="/whatif" hx-trigger="change delay:250ms, keyup changed delay:600ms from:input" hx-target="#result" hx-select="#result" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#busy">
+  <input type="hidden" name="env" value="{{ env }}">
+  <div class="sentence">
+  {% for i in range(3) %}{% set c = conds[i] %}<div class="crow {{ 'hide' if i >= nrows }}" data-i="{{ i }}">
+    <span class="kw">{{ 'Identities where' if i == 0 else 'and' }}</span>
+    <select name="p{{ i }}" class="trait"><option value="">trait…</option>{% for k in keys %}<option value="{{ k.key }}" {{ 'selected' if c and c.property==k.key }}>{{ k.key }}</option>{% endfor %}</select>
+    <select name="o{{ i }}">{% for op in ops %}<option value="{{ op }}" {{ 'selected' if c and c.operator==op }}>{{ opname[op] }}</option>{% endfor %}</select>
+    <input name="v{{ i }}" list="vals{{ i }}" placeholder="value" autocomplete="off" value="{{ c.value if c else '' }}"><datalist id="vals{{ i }}"></datalist>
+    <button type="button" class="iconbtn rm" title="remove" onclick="rmRow(this)">{{ icon('x', 14) }}</button>
+  </div>{% endfor %}
+  </div>
+  <div class="row wrap mt3"><button type="button" class="ghost sm" id="addrow" onclick="addRow()">+ and</button>
+    <label class="small muted row gap-sm">compare with segment <select name="seg"><option value="">— none —</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if seg==s.id }}>{{ s.name }}</option>{% endfor %}</select></label>
+    <span id="busy" class="htmx-indicator xs dim">estimating…</span><button class="primary sm" style="margin-left:auto">estimate</button></div>
+  </form>
+  <h3 class="mt5">Available traits <span class="xs dim" style="text-transform:none;letter-spacing:0;font-weight:400">· click to use</span></h3>
+  <div class="row wrap gap-sm mt2">{% for k in keys %}<span class="chip click" onclick="useTrait('{{ k.key }}')" title="{{ k.distinct_values }} distinct values"><b>{{ k.key }}</b>{{ k.identities }} ids · {{ k.sample|join(', ') }}</span>{% endfor %}</div>
+</div>
+<div id="result">{% if r %}
+  {% set pct = (100 * r.matches / r.total) if r.total else 0 %}
+  <div class="card stack">
+    <div class="kpi">{{ ring(pct, 72, 'accent' if pct < 60 else 'warn') }}<div><div class="stat"><div class="v" style="font-size:34px">{{ r.matches }}</div><div class="l">of {{ r.total }} observed identities would match</div></div></div></div>
+    {% if r.now is not none %}<div class="row wrap gap-sm"><span class="pill accent">today {{ r.now }}</span><span class="arrow">→</span><span class="pill accent">{{ r.matches }}</span><span class="pill ok">+{{ r.gained }} gained</span><span class="pill fail">−{{ r.lost }} lost</span></div>{% endif %}
+    <div class="chart ec" id="c-flow" style="min-height:220px"></div>
+    <script type="application/json" data-viz="c-flow" data-kind="sankey">{% if r.now is not none %}{"nodes":[{"name":"In segment today","value":{{ r.now }},"color":"muted"},{"name":"Outside today","value":{{ r.total - r.now }},"color":"dim"},{"name":"kept","value":{{ r.now - r.lost }}},{"name":"lost","value":{{ r.lost }}},{"name":"gained","value":{{ r.gained }}},{"name":"untouched","value":{{ r.total - r.now - r.gained }}}],
+      "links":[{"source":"In segment today","target":"kept","value":{{ r.now - r.lost }}},{"source":"In segment today","target":"lost","value":{{ r.lost }}},{"source":"Outside today","target":"gained","value":{{ r.gained }}},{"source":"Outside today","target":"untouched","value":{{ r.total - r.now - r.gained }}}]}{% else %}{"nodes":[{"name":"All identities","value":{{ r.total }},"color":"muted"},{"name":"match","value":{{ r.matches }}},{"name":"no match","value":{{ r.total - r.matches }}}],"links":[{"source":"All identities","target":"match","value":{{ r.matches }}},{"source":"All identities","target":"no match","value":{{ r.total - r.matches }}}]}{% endif %}</script>
+    <div data-tabs><div class="tabs"><button type="button" data-tab="m" class="on">Match · {{ r.matches }}</button>{% if r.now is not none %}<button type="button" data-tab="g">Gained · {{ r.gained }}</button><button type="button" data-tab="l">Lost · {{ r.lost }}</button>{% endif %}</div>
+    {% for key, rows in [('m', r.sample), ('g', r.gained_sample), ('l', r.lost_sample)] %}<div class="tabpanel {{ 'on' if key == 'm' }}" data-tab="{{ key }}"><div class="row wrap gap-sm">{% for h in rows %}<a class="chip" href="/identity/{{ h.identity }}?env={{ env }}" title="{% for k, v in h.traits.items() %}{{ k }}={{ v }} {% endfor %}"><b>{{ h.identity }}</b>{% for k, v in (h.traits.items()|list)[:2] %}<span class="dim">{{ k }}={{ v }}</span>{% endfor %}</a>{% else %}<span class="muted small">nobody</span>{% endfor %}</div>{% if rows|length == 12 %}<p class="xs dim mt2">first 12 shown</p>{% endif %}</div>{% endfor %}</div>
+  </div>
+{% else %}{{ empty('Pick a trait, an operator and a value', 'The estimate updates as you type: how many real identities the rule would reach, before you save it in Flagsmith.', ico='whatif', lottie='empty-rule') }}{% endif %}</div>
+</section>
+<style>.sentence{display:flex;flex-direction:column;gap:var(--s2)}.crow{display:grid;grid-template-columns:auto minmax(120px,1fr) minmax(110px,.8fr) minmax(120px,1fr) 34px;gap:var(--s2);align-items:center}.crow.hide{display:none}.crow .kw{font-weight:600;color:var(--muted);min-width:118px;text-align:right}.crow .rm{opacity:.5}.crow .rm:hover{opacity:1}.crow:first-child .rm{visibility:hidden}@media(max-width:700px){.crow{grid-template-columns:1fr 1fr;grid-auto-rows:auto}.crow .kw{grid-column:1/-1;text-align:left}}</style>
+<script>
+const SAMPLES={{ samples|tojson }};
+function fillList(sel){const i=sel.closest('.crow').dataset.i,dl=document.getElementById('vals'+i);dl.innerHTML=(SAMPLES[sel.value]||[]).map(v=>'<option value="'+String(v).replace(/"/g,'&quot;')+'">').join('')}
+document.querySelectorAll('.crow .trait').forEach(s=>{fillList(s);s.addEventListener('change',()=>fillList(s))});
+function rows(){return [...document.querySelectorAll('.crow')]}
+function addRow(){const r=rows().find(x=>x.classList.contains('hide'));if(r)r.classList.remove('hide');if(!rows().some(x=>x.classList.contains('hide')))document.getElementById('addrow').disabled=true}
+function rmRow(b){const r=b.closest('.crow');r.querySelector('.trait').value='';r.querySelector('input').value='';r.classList.add('hide');document.getElementById('addrow').disabled=false;htmx.trigger('#rule','change')}
+function useTrait(k){let r=rows().find(x=>!x.classList.contains('hide')&&!x.querySelector('.trait').value);if(!r){addRow();r=rows().find(x=>!x.classList.contains('hide')&&!x.querySelector('.trait').value)}if(!r)return;const s=r.querySelector('.trait');s.value=k;fillList(s);r.querySelector('input').focus()}
+</script>
 {% endblock %}
+{% block scripts %}<script src="/static/viz.js"></script>{% endblock %}

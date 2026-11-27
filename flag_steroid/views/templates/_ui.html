@@ -1,14 +1,23 @@
-{% macro page_head(section, question, vs) -%}
-<div class="page-head"><div class="eyebrow">flag-steroid · {{ section }}</div><h1>{{ question }}</h1>{% if vs %}<p class="vs"><b>Stock Flagsmith:</b> {{ vs }}</p>{% endif %}</div>
+{% macro page_head(section, question, vs, ico='', actions='') -%}
+<div class="page-head">{% if ico %}<div class="picto">{{ icon(ico, 24) }}</div>{% endif %}<div class="txt"><div class="eyebrow">{{ section }}</div><h1>{{ question }}</h1>{% if vs %}<p class="vs"><b>Stock Flagsmith:</b> {{ vs }}</p>{% endif %}</div>{% if caller is defined %}<div class="actions">{{ caller() }}</div>{% endif %}</div>
 {%- endmacro %}
-{% macro stat(value, label, hint='') -%}
+{% macro stat(value, label, hint='', ico='') -%}
 <div class="card stat"><div class="v">{{ value }}</div><div class="l">{{ label }}</div>{% if hint %}<div class="h">{{ hint }}</div>{% endif %}</div>
 {%- endmacro %}
 {% macro pill(status) -%}<span class="pill {{ status }}">{{ status }}</span>{%- endmacro %}
 {% macro cause(c) -%}<span class="cause {{ c }}"><span class="dot {{ c }}"></span>likely {{ c }}</span>{%- endmacro %}
 {% macro reason(l) -%}<span class="reason" title="{{ l.reason }}"><span class="dot {{ l.rung }}"></span>{{ l.label }}{% if not l.from_flagsmith %} <span class="dim">·derived</span>{% endif %}</span>{%- endmacro %}
 {% macro flagchip(f) -%}<span class="chip {{ 'off' if not f.enabled }}" title="{{ f.reason or 'reason derived' }}">{{ f.feature }} = <b>{{ f.value if f.value is not none else '—' }}</b></span>{%- endmacro %}
-{% macro empty(title, hint, href='', cta='') -%}
-<div class="empty"><b>{{ title }}</b>{{ hint }}{% if href %}<div style="margin-top:12px"><a class="btn" href="{{ href }}">{{ cta }}</a></div>{% endif %}</div>
+{% macro empty(title, hint, href='', cta='', ico='', lottie='') -%}
+<div class="empty">{% if lottie %}<div class="lottie" data-lottie="/static/lottie/{{ lottie }}.json" style="height:140px;width:200px"><div class="fallback picto">{{ icon(ico or 'sparkle', 24) }}</div></div>{% elif ico %}<div class="picto">{{ icon(ico, 24) }}</div>{% endif %}<b>{{ title }}</b>{{ hint }}{% if href %}<div class="mt3"><a class="btn" href="{{ href }}">{{ cta }}</a></div>{% endif %}</div>
 {%- endmacro %}
 {% macro callout(kind, text) -%}<div class="callout {{ kind }}">{{ text }}</div>{%- endmacro %}
+{% macro tip(text) -%}<span class="tipi" data-tip="{{ text }}">i</span>{%- endmacro %}
+{% macro switch(name, checked, label, cls='', attrs='') -%}<label class="switch {{ cls }}"><input type="checkbox" name="{{ name }}" {{ 'checked' if checked }} {{ attrs|safe }}><span class="tr"></span>{{ label }}</label>{%- endmacro %}
+{% macro ring(pct, size=56, cls='', label='') -%}{% set r = (size / 2) - 5 %}{% set c = 2 * 3.14159 * r %}
+<span class="ring {{ cls }}" style="width:{{ size }}px;height:{{ size }}px"><svg width="{{ size }}" height="{{ size }}" viewBox="0 0 {{ size }} {{ size }}"><circle class="bg" r="{{ r }}" cx="{{ size/2 }}" cy="{{ size/2 }}" fill="none" stroke-width="6"/><circle class="fg" r="{{ r }}" cx="{{ size/2 }}" cy="{{ size/2 }}" fill="none" stroke-width="6" stroke-dasharray="{{ (c * (pct or 0) / 100)|round(1) }} {{ c|round(1) }}"/></svg><span class="c">{{ label if label else (pct|round|int ~ '%') }}</span></span>
+{%- endmacro %}
+{% macro bars_h(rows, color='') -%}{% set mx = rows|map(attribute=1)|max if rows else 1 %}
+<div class="bars">{% for lb, v, extra in rows %}<span class="lb" title="{{ lb }}">{{ lb }}</span><span class="tr"><i style="width:{{ (100 * v / (mx or 1))|round }}%{% if color %};background:{{ color }}{% endif %}"></i></span><span class="v">{{ extra if extra else v }}</span>{% endfor %}</div>
+{%- endmacro %}
+{% macro lottie(name, h=160, w='', loop=True, ico='sparkle') -%}<div class="lottie" data-lottie="/static/lottie/{{ name }}.json" data-loop="{{ 1 if loop else 0 }}" style="height:{{ h }}px{% if w %};width:{{ w }}{% endif %}"><div class="fallback glyph">{{ icon(ico, 20) }}</div></div>{%- endmacro %}

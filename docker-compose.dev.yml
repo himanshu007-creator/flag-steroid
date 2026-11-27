@@ -1,0 +1,6 @@
+# Dev override: bind-mount the package so template/CSS edits show without a rebuild (python edits: `docker compose restart steroid`).
+# usage: docker compose -p flag-steroid -f docker-compose.yml -f docker-compose.dev.yml up -d steroid
+services:
+  steroid:
+    volumes:
+      - ./flag_steroid:/app/.venv/lib/python3.12/site-packages/flag_steroid:ro
