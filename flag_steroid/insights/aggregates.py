@@ -281,7 +281,7 @@ async def debt(env_id: int, days: int = 30) -> list[dict]:
             verdict, why = "PERMANENT?", f"one value for {data_days} d" + (f", changed {ch[f['name']]['n']}× recently" if f["name"] in ch else "") + (", in an experiment" if f["name"] in live_exp else "")
         else:
             verdict, why = "ACTIVE", f"{nv} values served; top `{values[0]['value']}` {round(100 * int(values[0]['n']) / total)} %"
-        out.append({"id": f["id"], "name": f["name"], "verdict": verdict, "why": why, "evals": total, "values": [(r["value"], int(r["n"])) for r in values[:4]],
+        out.append({"id": f["id"], "name": f["name"], "verdict": verdict, "why": why, "evals": total, "served": [(r["value"], int(r["n"])) for r in values[:4]],
                     "data_days": data_days, "last_change": ch.get(f["name"], {}).get("last"), "spark": spark, "override_evals": ov.get(f["name"], 0),
                     "age_days": (now - f["created_at"]).days if f["created_at"] else None,
                     "fix": {"REMOVE": f"hardcode `{values[0]['value'] if values else ''}` and delete the flag", "INACTIVE": "nothing evaluates it: archive", "PERMANENT?": "decide: permanent config or remove", "ACTIVE": ""}[verdict]})

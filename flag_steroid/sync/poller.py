@@ -54,10 +54,12 @@ async def sync_once(api: Flagsmith | None = None) -> dict[str, int]:
                 for e in envs:
                     try:  # environment defaults per feature + number of segment overrides (drift page)
                         fstates = await api.list(f"/environments/{e['api_key']}/featurestates/")
-                        segs_ov = await api.list("/features/feature-segments/", environment=e["id"])
                         ov_count: dict[int, int] = {}
-                        for so in segs_ov:
-                            ov_count[so["feature"]] = ov_count.get(so["feature"], 0) + 1
+                        for fs in fstates:  # feature-segments needs both filters; one call per feature (ponytail: fine below ~100 flags)
+                            try:
+                                ov_count[fs["feature"]] = len(await api.list("/features/feature-segments/", environment=e["id"], feature=fs["feature"]))
+                            except httpx.HTTPStatusError:
+                                ov_count[fs["feature"]] = 0
                         for fs in fstates:
                             if fs.get("feature_segment") is not None or fs.get("identity") is not None:
                                 continue
