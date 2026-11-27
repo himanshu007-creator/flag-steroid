@@ -215,4 +215,54 @@ async def flag(request: Request, feature: str, env: int = 0) -> HTMLResponse:
 
 @router.get("/changes", response_class=HTMLResponse)
 async def changes(request: Request) -> HTMLResponse:
-    return await render(request, "changes.html", envs=await _envs(), rows=await aggregates.changes_feed(), page="changes")
+    rows = await aggregates.changes_feed()
+    for c in rows:
+        c["moved"] = (await db.fetch_one("select count(distinct identity) as n from identity_value_change where env_id = :e and feature = :f and cause = 'config' and changed_at > :t and changed_at <= :t + interval '1 hour'",
+                                         e=c["environment_id"], f=c["feature"], t=c["changed_at"]))["n"]
+    guards = await db.fetch_all("select * from guard_event where at > now() - interval '48 hours' order by at desc limit 30")
+    return await render(request, "changes.html", envs=await _envs(), rows=rows, guards=guards, page="changes")
+
+
+@router.get("/changes.csv")
+async def changes_csv():
+    import csv
+    import io
+
+    from fastapi.responses import PlainTextResponse
+
+    rows = await db.fetch_all("select c.changed_at, e.name as env, c.feature, c.event_type, c.changed_by, c.previous_state->>'feature_state_value' as before_value, "
+                              "(c.previous_state->>'enabled') as before_enabled, c.new_state->>'feature_state_value' as after_value, (c.new_state->>'enabled') as after_enabled, "
+                              "c.new_state->'feature_segment'->'segment'->>'name' as segment, c.risk->>'score' as risk from flag_change c left join fs_environment e on e.id = c.environment_id order by c.changed_at")
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["changed_at_utc", "environment", "feature", "event", "author", "before_value", "before_enabled", "after_value", "after_enabled", "segment", "risk_score"])
+    for r in rows:
+        w.writerow([r["changed_at"].isoformat() if r["changed_at"] else "", r["env"], r["feature"], r["event_type"], r["changed_by"], r["before_value"], r["before_enabled"], r["after_value"], r["after_enabled"], r["segment"], r["risk"]])
+    return PlainTextResponse(buf.getvalue(), media_type="text/csv", headers={"content-disposition": "attachment; filename=flag-changes.csv"})
+
+
+@router.post("/changes/{change_id}/revert")
+async def revert(change_id: int):
+    """Restore the environment default to the change's previous value/enabled via the Admin API. Scoped to env defaults on purpose."""
+    from fastapi.responses import RedirectResponse
+
+    from ..notify import slack
+    from ..sync.flagsmith_api import Flagsmith
+
+    c = await db.fetch_one("select c.*, e.api_key, e.name as env from flag_change c join fs_environment e on e.id = c.environment_id where c.id = :i", i=change_id)
+    if not c:
+        return RedirectResponse("/changes", status_code=303)
+    prev = c["previous_state"] if isinstance(c["previous_state"], dict) else json.loads(c["previous_state"] or "{}")
+    api = Flagsmith()
+    try:
+        states = await api.list(f"/environments/{c['api_key']}/featurestates/", feature=c["feature_id"])
+        fs = next((s for s in states if s.get("feature_segment") is None and s.get("identity") is None), None)
+        if fs:
+            body = {"enabled": bool(prev.get("enabled"))}
+            if prev.get("feature_state_value") is not None:
+                body["feature_state_value"] = prev["feature_state_value"]
+            r = await api.c.patch(f"/environments/{c['api_key']}/featurestates/{fs['id']}/", json=body)
+            await slack.post({"text": f":rewind: reverted *{c['feature']}* in {c['env']} to `{prev.get('feature_state_value')}` ({'on' if prev.get('enabled') else 'off'}) from flag-steroid ({r.status_code})"})
+    finally:
+        await api.aclose()
+    return RedirectResponse("/changes", status_code=303)

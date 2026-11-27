@@ -23,6 +23,21 @@ from .views import pages
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 
 
+async def _guard_loop() -> None:
+    from .guard import rules
+    from .notify import slack
+
+    while True:
+        await asyncio.sleep(300)
+        try:
+            events = await rules.propagation_lag()
+            await rules.record(events)
+            for e in events:
+                await slack.post({"text": e.text})
+        except Exception:
+            logging.getLogger("steroid.guard").exception("propagation-lag guard failed")
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await db.apply_schema()
@@ -32,7 +47,7 @@ async def lifespan(app: FastAPI):
     n = await aggregates.backfill_if_empty()
     if n:
         logging.getLogger("steroid").info("backfilled flag_eval_hourly: %d rows", n)
-    tasks = [asyncio.create_task(writer.run()), asyncio.create_task(poller.run())]
+    tasks = [asyncio.create_task(writer.run()), asyncio.create_task(poller.run()), asyncio.create_task(_guard_loop())]
     yield
     for t in tasks:
         t.cancel()

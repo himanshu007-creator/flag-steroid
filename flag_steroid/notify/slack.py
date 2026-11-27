@@ -128,8 +128,11 @@ def diff_message(change: dict, flagsmith_ui: str, project_id: int | None) -> dic
     env = (new.get("environment") or prev.get("environment") or {})
     feature = (new.get("feature") or prev.get("feature") or {})
     link = f"{flagsmith_ui.rstrip('/')}/project/{project_id or (feature.get('project') or {}).get('id')}/environment/{change.get('env_key') or ''}/features?feature={feature.get('id')}"
-    text = f"{change['event_type']} {feature.get('name')} in {env.get('name')} by {change.get('changed_by')}: {_val(prev)} → {_val(new)} ({scope})"
+    risk = change.get("risk") or {}
+    badge = f" · risk {risk['score']} ({risk['band']}: {risk['why']})" if risk else ""
+    text = f"{change['event_type']} {feature.get('name')} in {env.get('name')} by {change.get('changed_by')}: {_val(prev)} → {_val(new)} ({scope}){badge}"
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f":flags: *{feature.get('name')}* · {env.get('name')} · {scope}\n{_val(prev)} → {_val(new)}\nby {change.get('changed_by')} at {change.get('changed_at')}"}},
+              *([{"type": "context", "elements": [{"type": "mrkdwn", "text": f"{':red_circle:' if risk['band']=='high' else ':large_yellow_circle:' if risk['band']=='medium' else ':large_green_circle:'} *risk {risk['score']}/100* · {risk['why']}"}]}] if risk else []),
               {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Open flag in Flagsmith"}, "url": link},
                                                {"type": "button", "text": {"type": "plain_text", "text": "Who flipped? (flag-steroid)"}, "url": f"{settings().steroid_public_url.rstrip('/')}/?env={change.get('environment_id')}"}]}]
     return {"text": text, "blocks": blocks}
@@ -148,6 +151,8 @@ async def on_flag_change(change: dict) -> None:
     env = await db.fetch_one("select api_key, project_id, name from fs_environment where id = :e", e=change.get("environment_id"))
     change = {**change, "env_key": env["api_key"] if env else ""}
     await post(diff_message(change, settings().flagsmith_ui_url, env["project_id"] if env else None))
+    for g in change.get("guards") or []:
+        await post({"text": g.text})
     asyncio.get_running_loop().create_task(_impact_later(change))
 
 

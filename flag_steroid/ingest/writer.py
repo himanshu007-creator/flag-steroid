@@ -109,7 +109,31 @@ async def write(items: list[Item]) -> None:
             "cast(:previous_state as jsonb), cast(:new_state as jsonb), :received_at) on conflict do nothing", rows=changes)
         for r in changes:
             bus.publish(r["environment_id"] or 0, {"type": "flag_change", "feature": r["feature"], "event_type": r["event_type"]})
+            change = {**r, "previous_state": json.loads(r["previous_state"]), "new_state": json.loads(r["new_state"])}
+            row = await db.fetch_one("select id from flag_change where feature_id = :f and environment_id = :e and changed_at = cast(:t as timestamptz) and event_type = :k",
+                                     f=r["feature_id"], e=r["environment_id"], k=r["event_type"], t=r["changed_at"])
+            change["id"] = row["id"] if row else None
+            if change["id"]:  # Flagsmith emits one FLAG_UPDATED per saved field; notify once per identical outcome within 5 s
+                dup = await db.fetch_one("select 1 from flag_change where id < :i and feature_id = :f and environment_id = :e and event_type = :k and changed_at > cast(:t as timestamptz) - interval '5 seconds' "
+                                         "and new_state->>'feature_state_value' is not distinct from :v and new_state->>'enabled' is not distinct from :en limit 1",
+                                         i=change["id"], f=r["feature_id"], e=r["environment_id"], k=r["event_type"], t=r["changed_at"],
+                                         v=None if change["new_state"].get("feature_state_value") is None else str(change["new_state"].get("feature_state_value")),
+                                         en=None if change["new_state"].get("enabled") is None else str(change["new_state"].get("enabled")).lower())
+                if dup:
+                    continue
             try:
-                await slack.on_flag_change({**r, "previous_state": json.loads(r["previous_state"]), "new_state": json.loads(r["new_state"])})
+                from ..guard import rules
+                from ..insights import risk
+
+                change["risk"] = await risk.score(change)
+                if change["id"]:
+                    await db.execute("update flag_change set risk = cast(:r as jsonb) where id = :i", r=json.dumps(change["risk"]), i=change["id"])
+                events = await rules.on_change(change)
+                await rules.record(events, change["id"])
+                change["guards"] = events
+            except Exception:
+                log.exception("risk/guards failed")
+            try:
+                await slack.on_flag_change(change)
             except Exception:
                 log.exception("slack diff failed")
