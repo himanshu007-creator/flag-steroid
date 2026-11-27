@@ -64,7 +64,7 @@ async def test_run_tool_unknown_names_the_alternatives(app):
 
 async def test_run_tool_delegates_to_mcp_and_survives_a_missing_identity(app):
     d = await routes.run_tool("identity_state", {"identifier": "ghost"}, 1)
-    assert d["state"] is None and d["changes"] == []
+    assert d["state"] is None and d["changes"]["items"] == [] and d["changes"]["total"] == 0
     assert d["environment"] == 1  # the env is injected from the page, not the question
 
 

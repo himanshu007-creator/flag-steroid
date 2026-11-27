@@ -41,6 +41,19 @@ server: MCPServer = MCPServer(
 )
 
 
+HISTORY_LIMIT = 25
+
+
+def _trim(rows: list, limit: int = HISTORY_LIMIT) -> dict:
+    """Agents pay for every token of a tool result. A busy identity in the demo has ~600 value changes, which
+    is a quarter of a megabyte of JSON, so return the most recent slice and say how much was left out."""
+    rows = list(rows or [])
+    out: dict = {"items": rows[-limit:] if len(rows) > limit else rows, "total": len(rows)}
+    if len(rows) > limit:
+        out["truncated"] = f"showing the {limit} most recent of {len(rows)}"
+    return out
+
+
 async def _env_id(env: str | int | None) -> int:
     """Accept an environment id, a name or nothing, and return an id."""
     if isinstance(env, int):
@@ -68,6 +81,7 @@ async def why_this_value(identifier: str, feature: str, env: str | int | None = 
     if not card:
         return {"error": f"no evaluation of {feature} seen for {identifier} in environment {e}. "
                          "Only remote evaluations (POST /identities/) reach the webhook."}
+    card["history"] = _trim(card.get("history"))
     return card
 
 
@@ -81,7 +95,7 @@ async def identity_state(identifier: str, env: str | int | None = None) -> dict:
     if st:
         st["reasons"] = [{"feature": f["feature"], "value": f.get("value"), **why.ladder(f, st["segments"])} for f in st["flags"]]
     return {"identity": identifier, "environment": e, "state": st,
-            "changes": await value_change.timeline(e, identifier)}
+            "changes": _trim(await value_change.timeline(e, identifier))}
 
 
 @server.tool(description="What a flag has actually been serving: value split, which rung of the evaluation ladder "
@@ -92,7 +106,7 @@ async def flag_report(feature: str, env: str | int | None = None, hours: int = 4
     d = await aggregates.flag_detail(e, feature, hours)
     return {"feature": feature, "environment": e, "values": d["vals"], "total_evaluations": d["total"],
             "reason_mix": {k: sum(v) for k, v in d["kind_series"].items()},
-            "changes": d["changes"], "segments": d["segments"], "rollout_integrity": d["integrity"],
+            "changes": d["changes"][-15:], "segments": d["segments"], "rollout_integrity": d["integrity"],
             "audience_sample": d["audience"][:20], "unknown_flips_7d": d["unknown_flips"]}
 
 
