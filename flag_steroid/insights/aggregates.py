@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 from .. import db, stats
 
+MIN_DEBT_DAYS = int(__import__("os").environ.get("STEROID_DEBT_MIN_DAYS", "7"))  # days of one-value evidence before REMOVE; the compose demo sets 0
 PALETTE = ["#ffb020", "#58a6ff", "#d2a8ff", "#2dd4bf", "#f472b6", "#a3e635", "#fb923c", "#8b94a3"]
 KIND_SQL = ("case when f->>'identity' is not null or coalesce(f->>'reason','') like 'IDENTITY%' then 'override' "
             "when coalesce(f->>'reason','') like 'TARGETING_MATCH%' or (f->>'reason' is null and f->>'feature_segment' is not null) then 'segment' "
@@ -275,7 +276,7 @@ async def debt(env_id: int, days: int = 30) -> list[dict]:
         nv = len(values)
         if not rows or (last and (now - last).days >= 7):
             verdict, why = "INACTIVE", f"no evaluations in {days} d" if not rows else f"last evaluation {(now - last).days} d ago"
-        elif nv == 1 and data_days >= 7 and f["name"] not in ch and f["name"] not in live_exp:
+        elif nv == 1 and data_days >= MIN_DEBT_DAYS and f["name"] not in ch and f["name"] not in live_exp:
             verdict, why = "REMOVE", f"served `{values[0]['value']}` to 100 % of {total} evaluations for {data_days} d, no change, no experiment"
         elif nv == 1:
             verdict, why = "PERMANENT?", f"one value for {data_days} d" + (f", changed {ch[f['name']]['n']}× recently" if f["name"] in ch else "") + (", in an experiment" if f["name"] in live_exp else "")

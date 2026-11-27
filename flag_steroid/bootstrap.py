@@ -49,6 +49,9 @@ async def seed_demo(api: Flagsmith, creds: dict) -> None:
     if "dark_mode" not in feats:
         feats["dark_mode"] = (await api.post(f"/projects/{p}/features/", {"name": "dark_mode", "default_enabled": False, "initial_value": "off"})).json()
         _ok("feature dark_mode")
+    if "legacy_banner" not in feats:  # the flag nobody dares delete: one value, never changed → Debt board REMOVE
+        feats["legacy_banner"] = (await api.post(f"/projects/{p}/features/", {"name": "legacy_banner", "default_enabled": True, "initial_value": "v2-2024"})).json()
+        _ok("feature legacy_banner (debt demo)")
     segs = {s["name"]: s for s in await api.list(f"/projects/{p}/segments/")}
     if "pro_users" not in segs:
         segs["pro_users"] = (await api.post(f"/projects/{p}/segments/", {"name": "pro_users", "project": p, "rules": [

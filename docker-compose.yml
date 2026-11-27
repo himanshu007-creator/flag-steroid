@@ -22,6 +22,7 @@ x-steroid-env: &steroid-env
   FLAGSMITH_MASTER_API_KEY: ${FLAGSMITH_MASTER_API_KEY:-}
   FLAGSMITH_UI_URL: http://localhost:${FLAGSMITH_PORT:-8000}
   STEROID_IMPACT_DELAY_S: ${STEROID_IMPACT_DELAY_S:-120}
+  STEROID_DEBT_MIN_DAYS: ${STEROID_DEBT_MIN_DAYS:-0}   # demo only: REMOVE verdicts without waiting 7 days of evidence
   STEROID_SLACK_WEBHOOK_URL: ${STEROID_SLACK_WEBHOOK_URL:-}
 
 volumes:
