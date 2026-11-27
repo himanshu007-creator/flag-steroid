@@ -1,4 +1,9 @@
+{# One live evaluation as a dense table row. Rendered in the page loop and SSE-swapped identically. #}
 {% from "_ui.html" import flagchip %}{% set segs = loads(ev.segments) %}{% set traits = loads(ev.traits) %}
-<div class="lrow"><time>{{ ev.received_at|ts }}</time><a class="id" href="/identity/{{ ev.identity }}?env={{ ev.environment_id or env }}">{{ ev.identity }}</a>
-<div class="flags">{% for f in loads(ev.flags) %}{% set l = ladder(f, segs) %}<a href="/why?env={{ ev.environment_id or env }}&identifier={{ ev.identity }}&feature={{ f.feature }}" title="{{ l.label }} — {{ l.reason }}"><span class="chip {{ 'off' if not f.enabled }}"><span class="dot {{ l.rung }}"></span>{{ f.feature }} = <b>{{ f.value if f.value is not none else '—' }}</b></span></a>{% endfor %}</div>
-<div class="meta">{% for k, v in (traits or {}).items() %}{{ k }}={{ v }}{{ ' · ' if not loop.last }}{% endfor %}{% set m = segs|selectattr('member')|map(attribute='name')|list %}{% if m %} · in {{ m|join(', ') }}{% endif %}</div></div>
+<tr class="click" onclick="openEval('{{ ev.identity }}', {{ ev.environment_id or env }}, '{{ ev.received_at.isoformat() if ev.received_at else '' }}')">
+<td class="mono dim">{{ ev.received_at|ts }}</td>
+<td><span class="mono" style="color:var(--accent-text)">{{ ev.identity }}</span></td>
+<td><div class="cellrow">{% for f in loads(ev.flags) %}{% set l = ladder(f, segs) %}<span class="chip {{ 'off' if not f.enabled }}" title="{{ f.feature }} = {{ f.value }} — {{ l.label }}"><span class="dot {{ l.rung }}"></span>{{ f.feature }}=<b>{{ f.value if f.value is not none else '—' }}</b></span>{% endfor %}</div></td>
+<td class="dim">{% for k, v in (traits or {}).items() %}{{ k }}={{ v }}{{ ' · ' if not loop.last }}{% endfor %}</td>
+<td class="dim">{% set m = segs|selectattr('member')|map(attribute='name')|list %}{{ m|join(', ') if m else '—' }}</td>
+</tr>

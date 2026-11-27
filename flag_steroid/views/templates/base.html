@@ -26,6 +26,8 @@
 </header>
 <main>{% block body %}{% endblock %}</main>
 </div></div>
+<div class="drawer-scrim" onclick="closeDetail()"></div>
+<aside class="drawer" id="drawer" aria-live="polite"></aside>
 <dialog id="k"><input id="kq" placeholder="go to… or ask: which experiment is failing and why?" autocomplete="off"><div id="kr" class="small muted">search flags, identities, experiments · <kbd>Enter</kbd> asks (needs an AI key in Settings, else fuzzy search)</div></dialog>
 <script>const ENV=new URLSearchParams(location.search).get('env')||'{{ env|default(1) }}';</script>
 <script src="/static/ui.js"></script>

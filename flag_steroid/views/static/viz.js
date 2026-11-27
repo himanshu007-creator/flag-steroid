@@ -37,6 +37,50 @@
         calendar: { top: 20, left: 24, right: 8, bottom: 4, cellSize: ['auto', 14], range: [start, end], splitLine: { show: false }, itemStyle: { color: 'transparent', borderWidth: 2, borderColor: t.surface }, dayLabel: { color: t.dim, fontSize: 10, nameMap: ['S', 'M', 'T', 'W', 'T', 'F', 'S'] }, monthLabel: { color: t.muted, fontSize: 10 }, yearLabel: { show: false } },
         series: [{ type: 'heatmap', coordinateSystem: 'calendar', data: cfg.days }] };
     },
+    // radar: one axis per experiment check. value 100 PASS / 50 WARN / 0 FAIL, SKIP left out of the ring.
+    radar(cfg, t) {
+      const col = cfg.status === 'FAIL' ? t.fail : cfg.status === 'WARN' ? t.warn : t.ok;
+      return { ...base(t), tooltip: { ...base(t).tooltip, formatter: p => cfg.indicator.map((a, i) => a.name + ': ' + (cfg.labels[i] || '')).join('<br>') },
+        radar: { indicator: cfg.indicator, radius: '66%', center: ['50%', '54%'], splitNumber: 2, shape: 'polygon',
+          axisName: { color: t.muted, fontSize: 10 },
+          splitLine: { lineStyle: { color: t.line } }, axisLine: { lineStyle: { color: t.line } },
+          splitArea: { areaStyle: { color: ['transparent', 'transparent'] } } },
+        series: [{ type: 'radar', symbolSize: 4, data: [{ value: cfg.values,
+          itemStyle: { color: col }, lineStyle: { color: col, width: 2 },
+          areaStyle: { color: col, opacity: .18 } }] }] };
+    },
+    // errorbar: conversion rate per arm with its 95% interval. Replaces the hand-rolled SVG,
+    // which scaled absurdly when an experiment had a single arm.
+    errorbar(cfg, t) {
+      const cols = [t.accent, t.violet, t.blue, t.ok, t.pink];
+      const pct = v => (v * 100).toFixed(1) + ' %';
+      return { ...base(t), grid: { left: 8, right: 16, top: 28, bottom: 8, containLabel: true },
+        tooltip: { ...base(t).tooltip, trigger: 'item', formatter: p => {
+          const a = cfg.arms[p.dataIndex]; if (!a) return '';
+          return '<b>' + a.name + '</b><br>' + pct(a.rate) + '  (' + pct(a.lo) + ' – ' + pct(a.hi) + ')<br>' + a.conv + ' of ' + a.n + ' converted'; } },
+        xAxis: { type: 'category', data: cfg.arms.map(a => a.name), axisLabel: { color: t.fg, fontFamily: mono, fontSize: 11 },
+          axisLine: { lineStyle: { color: t.line } }, axisTick: { show: false } },
+        yAxis: { type: 'value', max: cfg.max, axisLabel: { color: t.dim, fontFamily: mono, fontSize: 10, formatter: v => (v * 100).toFixed(0) + '%' },
+          splitLine: { lineStyle: { color: t.line } } },
+        series: [
+          { type: 'bar', barMaxWidth: 54, data: cfg.arms.map((a, i) => ({ value: a.rate, itemStyle: { color: cols[i % cols.length], opacity: .85, borderRadius: [4, 4, 0, 0] } })),
+            label: { show: true, position: 'top', color: t.fg, fontFamily: mono, fontSize: 11, formatter: p => pct(p.value) } },
+          { type: 'custom', data: cfg.arms.map(a => [a.lo, a.hi]), z: 5, renderItem: (params, api) => {
+              const x = api.coord([params.dataIndex, 0])[0], lo = api.coord([0, api.value(0)])[1], hi = api.coord([0, api.value(1)])[1], w = 9;
+              const line = (x1, y1, x2, y2) => ({ type: 'line', shape: { x1, y1, x2, y2 }, style: { stroke: t.fg, lineWidth: 1.5 } });
+              return { type: 'group', children: [line(x, lo, x, hi), line(x - w, hi, x + w, hi), line(x - w, lo, x + w, lo)] }; } },
+        ] };
+    },
+    // heatmap: a labelled matrix, used for segment overlap
+    heatmap(cfg, t) {
+      return { ...base(t), grid: { left: 8, right: 8, top: 8, bottom: 8, containLabel: true },
+        tooltip: { ...base(t).tooltip, formatter: p => cfg.y[p.value[1]] + ' ∩ ' + cfg.x[p.value[0]] + ': <b>' + p.value[2] + '</b>' },
+        xAxis: { type: 'category', data: cfg.x, splitArea: { show: true }, axisLabel: { color: t.muted, fontSize: 10, rotate: cfg.x.length > 5 ? 30 : 0 }, axisLine: { show: false }, axisTick: { show: false } },
+        yAxis: { type: 'category', data: cfg.y, splitArea: { show: true }, axisLabel: { color: t.muted, fontSize: 10 }, axisLine: { show: false }, axisTick: { show: false } },
+        visualMap: { show: false, min: 0, max: cfg.max || 1, inRange: { color: [t.surface, t.accent] } },
+        series: [{ type: 'heatmap', data: cfg.data, label: { show: true, color: t.fg, fontFamily: mono, fontSize: 10 },
+          itemStyle: { borderColor: t.line, borderWidth: 1 } }] };
+    },
     bar(cfg, t) {
       const cols = [t.accent, t.blue, t.violet, t.teal, t.pink, t.ok];
       return { ...base(t), grid: { left: 8, right: 16, top: 8, bottom: 8, containLabel: true }, tooltip: { ...base(t).tooltip, trigger: 'axis', axisPointer: { type: 'shadow' } },

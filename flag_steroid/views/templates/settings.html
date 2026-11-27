@@ -1,44 +1,77 @@
 {% extends "base.html" %}{% from "_ui.html" import page_head, tip %}{% block title %}flag-steroid · Settings{% endblock %}{% block body %}
-{% call page_head('settings', 'Connection, AI key and appearance', '', 'settings') %}<a class="btn sm" href="/doctor">{{ icon('doctor', 14) }} run doctor</a>{% endcall %}
+{% call page_head('settings', 'How this instance is wired', '', 'settings') %}<a class="btn sm" href="/doctor">{{ icon('doctor', 14) }} run doctor</a>{% endcall %}
 
+{# 1. Only what needs attention. Everything healthy collapses to one line. #}
 <section class="card">
-  <div class="hd"><h3>Connection to your Flagsmith</h3><span class="xs dim">set as environment variables on the container · see <code>setup.md</code> {{ tip('Secrets are never shown here, only whether they are set. Change them in the environment and restart the container.') }}</span></div>
+  <div class="hd"><h3>Needs attention</h3><span class="xs dim">values flag-steroid is missing {{ tip('Secrets are never printed here, only whether they are set. Change them in the container environment and restart.') }}</span></div>
+  {% if not missing %}
+    <div class="row gap-sm"><span class="dot PASS"></span><b>Everything is set.</b><span class="muted small">Both webhooks, the Admin API and the database are configured.</span></div>
+  {% else %}
+    <div class="stack-sm">{% for c in missing %}
+      <div class="row between gap-sm">
+        <span class="row gap-sm" style="min-width:0"><span class="dot {{ 'FAIL' if c.required else 'WARN' }}"></span><b>{{ c.label }}</b>
+          <span class="pill {{ 'fail' if c.required else 'warn' }}">{{ 'required' if c.required else 'optional' }}</span></span>
+        <code class="dim xs ellip">{{ c.env }}</code>
+      </div>
+      <p class="xs dim">{{ c.hint }}</p>
+    {% endfor %}</div>
+  {% endif %}
+</section>
+
+{# 2. Set before deployment. Collapsed, because once it works nobody needs to read it. #}
+<section class="card mt3">
+  <details {{ 'open' if required_missing }}>
+    <summary><b>Set before deployment</b> · container environment variables · {{ env_rows|selectattr('ok')|list|length }} of {{ env_rows|length }} set</summary>
+    <table class="t mt3">
+      <tr><th style="width:34%">what</th><th style="width:30%">value</th><th>environment variable</th></tr>
+      {% for c in env_rows %}<tr>
+        <td><span class="row gap-sm"><span class="dot {{ 'PASS' if c.ok else ('FAIL' if c.required else 'none') }}"></span><b>{{ c.label }}</b></span><div class="xs dim">{{ c.hint }}</div></td>
+        <td><code class="ellip" title="{{ c.value }}">{{ c.value }}</code></td>
+        <td><code class="dim ellip" title="{{ c.env }}">{{ c.env }}</code></td>
+      </tr>{% endfor %}
+    </table>
+    <p class="xs dim mt3">Deploying on Porter or similar? Set these as environment variables on the image; there is no CLI step. See <a href="/setup">setup</a>.</p>
+  </details>
+</section>
+
+{# 3. Set here, at runtime. #}
+<section class="card mt3">
+  <div class="hd"><h3>Set in the app</h3><span class="xs dim">stored in the data volume, not in the image</span></div>
   <table class="t">
-    <tr><th>what</th><th>value</th><th>environment variable</th></tr>
-    {% for c in conn %}<tr>
+    <tr><th style="width:26%">what</th><th style="width:22%">state</th><th>how it is set</th></tr>
+    {% for c in app_rows %}<tr>
       <td><span class="row gap-sm"><span class="dot {{ 'PASS' if c.ok else 'none' }}"></span><b>{{ c.label }}</b></span><div class="xs dim">{{ c.hint }}</div></td>
       <td><code>{{ c.value }}</code></td>
-      <td>{% if c.env %}<code class="dim">{{ c.env }}</code>{% else %}<span class="dim xs">read from the database</span>{% endif %}</td>
+      <td><code class="dim ellip" title="{{ c.how }}">{{ c.how }}</code></td>
     </tr>{% endfor %}
   </table>
 </section>
 
-<section class="cols eq mt4">
+<section class="cols eq mt3">
 <div class="card"><h3>Appearance</h3><p class="muted small mt2">Follows your system by default. Charts and icons re-theme without a reload.</p>
   <div class="seg mt3" id="themeseg">
     <button type="button" onclick="setTheme('system');markTheme()" data-t="system">system</button>
     <button type="button" onclick="setTheme('dark');markTheme()" data-t="dark">dark</button>
     <button type="button" onclick="setTheme('light');markTheme()" data-t="light">light</button>
   </div>
-  <p class="xs dim mt3">The intro animation plays once per browser session. Reduced-motion settings are respected everywhere.</p>
+  <h3 class="mt5">Instance</h3>
+  <table class="t mt2">{% for k, v in facts.items() %}<tr><td class="muted" style="width:45%">{{ k }}</td><td><code class="ellip" title="{{ v }}">{{ v }}</code></td></tr>{% endfor %}</table>
 </div>
 
-<div class="card"><h3>AI · bring your own key</h3><p class="muted small mt2">Stays in this browser tab (sessionStorage), sent per request as a header, never stored or logged. Without a key every AI control shows its deterministic twin.</p>
+<div class="card"><h3>AI key · this browser tab only</h3><p class="muted small mt2">Kept in sessionStorage, sent per request as a header, never stored or logged. Without a key every AI control shows its deterministic twin.</p>
   <div class="stack mt3">
-    <label class="small muted">provider<select id="ai_provider" class="w100"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="compatible">OpenAI-compatible (Ollama, OpenRouter, vLLM)</option></select></label>
-    <label class="small muted">model<input id="ai_model" class="w100" placeholder="default: claude-haiku-5-5 / gpt-6-luna / llama3.1"></label>
-    <label class="small muted">base URL (compatible only)<input id="ai_base" class="w100" placeholder="http://host.docker.internal:11434/v1"></label>
+    <label class="small muted">provider<select id="ai_provider" class="w100"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="compatible">OpenAI-compatible</option></select></label>
+    <label class="small muted">model<input id="ai_model" class="w100" placeholder="claude-haiku-5-5"></label>
+    <label class="small muted">base URL<input id="ai_base" class="w100" placeholder="http://host.docker.internal:11434/v1"></label>
     <label class="small muted">key<input id="ai_key" type="password" class="w100" placeholder="sk-…"></label>
   </div>
-  <div class="row wrap gap-sm mt3"><button class="primary sm" onclick="saveAI()">{{ icon('check', 14) }} save in this tab</button><button class="sm" onclick="validateAI()">validate</button><button class="ghost sm" onclick="clearAI()">forget</button><span id="ai_status" class="muted small"></span></div>
+  <div class="row wrap gap-sm mt3"><button class="primary sm" onclick="saveAI()">{{ icon('check', 14) }} save</button><button class="sm" onclick="validateAI()">validate</button><button class="ghost sm" onclick="clearAI()">forget</button><span id="ai_status" class="muted small"></span></div>
 </div>
 </section>
-
-<section class="card mt4"><h3>Instance</h3><table class="t mt2">{% for k, v in info.items() %}<tr><td class="muted">{{ k }}</td><td><code>{{ v }}</code></td></tr>{% endfor %}</table></section>
 <script>
-function markTheme(){const t=localStorage.getItem('theme')||'system';document.querySelectorAll('#themeseg button').forEach(b=>b.classList.toggle('on',b.dataset.t===(t||'system')))}
+function markTheme(){const t=localStorage.getItem('theme')||'system';document.querySelectorAll('#themeseg button').forEach(b=>b.classList.toggle('on',b.dataset.t===t))}
 function loadAI(){for(const k of ['provider','model','base','key']){const v=sessionStorage.getItem('ai_'+k);if(v)document.getElementById('ai_'+k).value=v}}
 function saveAI(){for(const k of ['provider','model','base','key']){sessionStorage.setItem('ai_'+k,document.getElementById('ai_'+k).value)};document.getElementById('ai_status').textContent='saved in this tab'}
-function clearAI(){for(const k of ['provider','model','base','key'])sessionStorage.removeItem('ai_'+k);loadAI();document.getElementById('ai_status').textContent='forgotten'}
-async function validateAI(){saveAI();const r=await fetch('/ai/validate-key',{method:'POST',headers:aiHeaders()});const d=await r.json();document.getElementById('ai_status').textContent=d.ok?('✓ '+d.model+' replied "'+d.reply+'"'):('✗ '+d.error)}
+function clearAI(){for(const k of ['provider','model','base','key'])sessionStorage.removeItem('ai_'+k);['model','base','key'].forEach(k=>document.getElementById('ai_'+k).value='');document.getElementById('ai_status').textContent='forgotten'}
+async function validateAI(){saveAI();const r=await fetch('/ai/validate-key',{method:'POST',headers:aiHeaders()});const d=await r.json();document.getElementById('ai_status').textContent=d.ok?('✓ '+d.model):('✗ '+d.error)}
 loadAI();markTheme();</script>{% endblock %}

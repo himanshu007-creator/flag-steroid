@@ -11,6 +11,10 @@
   // sidebar + drawer
   window.toggleSide = () => { const c = H.dataset.side === 'collapsed'; if (c) delete H.dataset.side; else H.dataset.side = 'collapsed'; LS.set('side', c ? '' : 'collapsed'); dispatchEvent(new Event('resize')); };
   window.openDrawer = () => H.dataset.drawer = 'open'; window.closeDrawer = () => delete H.dataset.drawer;
+  // detail drawer: htmx swaps a partial into #drawer, then any page calls showDrawer()
+  window.showDrawer = () => { H.dataset.drawerOpen = '1'; };
+  window.closeDetail = () => { delete H.dataset.drawerOpen; };
+  document.body.addEventListener('htmx:afterSwap', e => { if (e.target && e.target.id === 'drawer') showDrawer(); });
   // env switcher keeps the current page, swaps ?env=
   window.setEnv = v => { const u = new URL(location.href); u.searchParams.set('env', v); location.href = u.toString(); };
   // tabs: <div class="tabs" data-tabs="id"><button data-tab="a" class="on">…  + .tabpanel[data-tab=a]
@@ -42,7 +46,7 @@
   document.body.addEventListener('htmx:configRequest', e => { Object.assign(e.detail.headers, aiHeaders()); });
   const K = document.getElementById('k'), KQ = document.getElementById('kq'), KR = document.getElementById('kr');
   window.openK = () => { K.showModal(); KQ.focus(); };
-  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); K.open ? K.close() : openK(); } if (e.key === 'Escape' && H.dataset.drawer) closeDrawer(); });
+  document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); K.open ? K.close() : openK(); } if (e.key === 'Escape') { if (H.dataset.drawerOpen) closeDetail(); else if (H.dataset.drawer) closeDrawer(); } });
   const env = () => (typeof ENV !== 'undefined' ? ENV : '1');
   function items(d) { return (d.matches || []).map(m => '<a class="kitem" href="' + m.href + '"><span class="muted">' + m.kind + '</span> ' + m.label + '</a>').join(''); }
   async function ask(q) { const r = await fetch('/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json', ...aiHeaders() }, body: JSON.stringify({ q, env: env() }) }); const d = await r.json(); let h = '';

@@ -1,0 +1,17 @@
+{# Detail panel for one live evaluation. #}
+<div class="dhd">{{ icon('live', 16) }}<h2>{{ ev.identity }}</h2>
+  <a class="btn sm" href="/identity/{{ ev.identity }}?env={{ ev.environment_id }}">{{ icon('arrow-right', 13) }} replay</a>
+  <button class="iconbtn" onclick="closeDetail()" aria-label="Close">{{ icon('x', 16) }}</button></div>
+<div class="dbody">
+  <dl class="kv"><dt>seen</dt><dd>{{ ev.received_at|dt }}Z</dd><dt>environment</dt><dd>{{ ev.environment_id }}</dd></dl>
+  <h3 class="mt5">Flags served</h3>
+  <table class="t mt2"><tr><th style="width:44%">flag</th><th style="width:22%">value</th><th>why</th></tr>
+  {% set segs = loads(ev.segments) %}{% for f in loads(ev.flags) %}{% set l = ladder(f, segs) %}
+  <tr><td><a href="/why?env={{ ev.environment_id }}&identifier={{ ev.identity }}&feature={{ f.feature }}">{{ f.feature }}</a></td>
+    <td><span class="chip {{ 'off' if not f.enabled }}"><b>{{ f.value if f.value is not none else '—' }}</b></span></td>
+    <td><span class="row gap-sm"><span class="dot {{ l.rung }}"></span><span class="xs">{{ l.label }}</span></span></td></tr>{% endfor %}</table>
+  <h3 class="mt5">Traits</h3>
+  <div class="row wrap gap-sm mt2">{% for k, v in (loads(ev.traits) or {}).items() %}<span class="chip">{{ k }}=<b>{{ v }}</b></span>{% else %}<span class="muted small">none</span>{% endfor %}</div>
+  <h3 class="mt5">Segments</h3>
+  <div class="row wrap gap-sm mt2">{% for sg in segs %}<span class="pill {{ 'accent' if sg.member }}">{{ sg.name }}{{ '' if sg.member else ' · not a member' }}</span>{% else %}<span class="muted small">none</span>{% endfor %}</div>
+</div>

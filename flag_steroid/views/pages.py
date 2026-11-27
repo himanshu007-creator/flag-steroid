@@ -135,6 +135,19 @@ async def live(request: Request, env: int = 0, q: str = "") -> HTMLResponse:
     return await render(request, "live.html", envs=envs, env=env, q=q, recent=recent, page="live")
 
 
+@router.get("/live/row", response_class=HTMLResponse)
+async def live_row(request: Request, identity: str, env: int, at: str = "") -> HTMLResponse:
+    """Detail panel for one live evaluation; swapped into #drawer so the feed keeps streaming behind it."""
+    ev = await db.fetch_one(
+        "select identity, received_at, environment_id, traits, segments, flags from identity_event "
+        "where environment_id = :e and identity = :i and (cast(:at as text) = '' or received_at = cast(:at as timestamptz)) "
+        "order by received_at desc limit 1", e=env, i=identity, at=at)
+    if not ev:
+        return HTMLResponse('<div class="dhd"><h2>Gone</h2><button class="iconbtn" onclick="closeDetail()">close</button></div>'
+                            '<div class="dbody"><p class="muted small">That evaluation is no longer in the retention window.</p></div>')
+    return HTMLResponse(T.get_template("_eval_drawer.html").render(ev=ev, **T.env.globals))
+
+
 @router.get("/identities", response_class=HTMLResponse)
 async def identities(request: Request, env: int = 0) -> HTMLResponse:
     envs = await _envs()
@@ -226,32 +239,69 @@ async def doctor_page(request: Request, format: str = ""):
 
 @router.get("/settings", response_class=HTMLResponse)
 async def settings_page(request: Request) -> HTMLResponse:
+    return await render(request, "settings.html", envs=await _envs(), page="settings", **await _config_view())
+
+
+def _ago(iso: str | None) -> str:
+    """'2 min ago' instead of a 32-character ISO timestamp, which was the widest cell on the settings page."""
+    if not iso:
+        return "never"
+    try:
+        t = datetime.fromisoformat(iso)
+    except ValueError:
+        return iso
+    secs = (datetime.now(UTC) - (t if t.tzinfo else t.replace(tzinfo=UTC))).total_seconds()
+    for limit, div, unit in ((90, 1, "s"), (5400, 60, "min"), (172800, 3600, "h")):
+        if secs < limit:
+            return f"{int(secs // div)} {unit} ago"
+    return f"{int(secs // 86400)} d ago"
+
+
+async def _config_view() -> dict:
+    """Configuration grouped by WHERE a value is set: container environment (pre-deploy), in the app, or derived.
+    Secrets are never returned, only whether they are set."""
+    import os
+
     from ..config import settings as cfg
     from ..ingest import writer
 
     s = cfg()
     meta = {r["key"]: r["value"] for r in await db.fetch_all("select key, value from steroid_meta")}
-    import os
+    auth = "master API key" if s.flagsmith_master_api_key else ("demo token" if s.credentials().get("token") else "")
+    slack = meta.get("slack_webhook_url") or os.environ.get("STEROID_SLACK_WEBHOOK_URL")
 
-    info = {"ingest queue": writer.queue.qsize(), "identity retention days": s.steroid_identity_retention_days, "version": VERSION}
-    # Connection card: one row per thing a self-hoster has to point at their own Flagsmith. Never shows a secret, only whether it is set.
-    conn = [
-        {"label": "Flagsmith API", "env": "FLAGSMITH_API_URL", "value": s.flagsmith_api_url, "ok": bool(s.flagsmith_api_url),
-         "hint": "where steroid reads flags, segments and experiments from"},
-        {"label": "Admin auth", "env": "FLAGSMITH_MASTER_API_KEY", "value": "master API key set" if s.flagsmith_master_api_key else ("demo token" if s.credentials().get("token") else "not set"),
-         "ok": bool(s.flagsmith_master_api_key or s.credentials().get("token")), "hint": "needed to sync, revert and arm the kill-switch"},
-        {"label": "Flagsmith UI", "env": "FLAGSMITH_UI_URL", "value": links.ui() or "not set", "ok": bool(links.ui()), "hint": "target of every \u201copen in Flagsmith\u201d link"},
-        {"label": "Public URL of steroid", "env": "STEROID_PUBLIC_URL", "value": s.steroid_public_url, "ok": bool(s.steroid_public_url),
+    # required=True rows are what a self-hoster must set before the container is useful.
+    env_rows = [
+        {"label": "Flagsmith API", "env": "FLAGSMITH_API_URL", "value": s.flagsmith_api_url, "ok": bool(s.flagsmith_api_url), "required": True,
+         "hint": "where flag-steroid reads flags, segments and experiments from"},
+        {"label": "Admin auth", "env": "FLAGSMITH_MASTER_API_KEY", "value": auth or "not set", "ok": bool(auth), "required": True, "secret": True,
+         "hint": "without it nothing syncs, and revert, archive and the kill-switch cannot write"},
+        {"label": "Public URL of flag-steroid", "env": "STEROID_PUBLIC_URL", "value": s.steroid_public_url, "ok": bool(s.steroid_public_url), "required": True,
          "hint": "what Flagsmith posts webhooks to, and the guardrail URL you hand your alerting"},
+        {"label": "flag-steroid database", "env": "STEROID_DATABASE_URL", "value": "connected", "ok": True, "required": True, "secret": True,
+         "hint": "its own Postgres; holds every evaluation, change and verdict"},
+        {"label": "Flagsmith UI", "env": "FLAGSMITH_UI_URL", "value": links.ui() or "not set", "ok": bool(links.ui()), "required": False,
+         "hint": "target of every \u201copen in Flagsmith\u201d link"},
         {"label": "Flagsmith database", "env": "FLAGSMITH_DATABASE_URL", "value": "connected" if s.flagsmith_database_url else "not set",
-         "ok": bool(s.flagsmith_database_url), "hint": "optional; without it experiment results and the events table cannot be reconciled"},
-        {"label": "Webhook secret", "env": "STEROID_WEBHOOK_SECRET", "value": "set" if s.webhook_secret else "not set", "ok": bool(s.webhook_secret),
-         "hint": "signature flag-steroid verifies on every incoming webhook"},
-        {"label": "Slack target", "env": "STEROID_SLACK_WEBHOOK_URL", "value": "set" if (meta.get("slack_webhook_url") or os.environ.get("STEROID_SLACK_WEBHOOK_URL")) else "none",
-         "ok": bool(meta.get("slack_webhook_url") or os.environ.get("STEROID_SLACK_WEBHOOK_URL")), "hint": "where change, guard and risk notices are posted"},
-        {"label": "Last sync", "env": "", "value": meta.get("last_sync", "never"), "ok": meta.get("last_sync") is not None, "hint": "org, projects, environments, flags and experiments; runs every 60 s"},
+         "ok": bool(s.flagsmith_database_url), "required": False, "secret": True,
+         "hint": "optional; without it experiment results cannot be reconciled against Flagsmith"},
+        {"label": "Webhook secret", "env": "STEROID_WEBHOOK_SECRET", "value": "set" if s.webhook_secret else "generated on first run",
+         "ok": bool(s.webhook_secret), "required": False, "secret": True,
+         "hint": "signature verified on every incoming webhook"},
     ]
-    return await render(request, "settings.html", envs=await _envs(), info=info, conn=conn, page="settings")
+    app_rows = [
+        {"label": "Slack target", "value": "set" if slack else "none", "ok": bool(slack), "how": "steroid notify add <url>, or STEROID_SLACK_WEBHOOK_URL",
+         "hint": "where change, guard and risk notices are posted"},
+        {"label": "Guardrail token", "value": "set", "ok": True, "how": "generated into the data volume, or STEROID_GUARD_TOKEN",
+         "hint": "the secret in the URL your alerting posts to"},
+        {"label": "AI key", "value": "this browser tab only", "ok": True, "how": "entered below, kept in sessionStorage",
+         "hint": "optional; every AI control has a deterministic twin without it"},
+    ]
+    facts = {"version": VERSION, "last sync": _ago(meta.get("last_sync")), "ingest queue": writer.queue.qsize(),
+             "identity retention": f"{s.steroid_identity_retention_days} days", "data directory": str(s.steroid_data_dir)}
+    missing = [r for r in env_rows if not r["ok"]]
+    return {"env_rows": env_rows, "app_rows": app_rows, "facts": facts, "missing": missing,
+            "required_missing": [r for r in missing if r["required"]]}
 
 
 @router.get("/flags", response_class=HTMLResponse)

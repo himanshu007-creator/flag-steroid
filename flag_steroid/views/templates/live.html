@@ -1,11 +1,31 @@
 {% extends "base.html" %}{% from "_ui.html" import page_head, empty %}{% block title %}flag-steroid · Live{% endblock %}{% block body %}
 {% call page_head('live', 'What is Flagsmith serving right now, and why?', 'the identity webhook fires on every remote evaluation; nothing keeps it. Since 2.295 each flag carries a reason; we show it.', 'live') %}
-<form method="get" class="row gap-sm"><input type="hidden" name="env" value="{{ env }}"><input name="q" value="{{ q }}" placeholder="identity contains…" aria-label="filter by identity"><button class="ghost sm">{{ icon('filter', 14) }} filter</button>{% if q %}<a class="btn ghost sm" href="/live?env={{ env }}">clear</a>{% endif %}</form>
+<form method="get" class="row gap-sm"><input type="hidden" name="env" value="{{ env }}"><input type="search" name="q" value="{{ q }}" placeholder="identity contains…" aria-label="filter by identity"><button class="ghost sm">{{ icon('filter', 14) }} filter</button>{% if q %}<a class="btn ghost sm" href="/live?env={{ env }}">clear</a>{% endif %}</form>
 {% endcall %}
-<div class="row between wrap mb3">
-  <span class="row gap-sm small"><span class="lottie lot-inline" data-lottie="/static/lottie/live-pulse.json" style="height:24px;width:24px"><span class="fallback live-dot"></span></span><b>live</b><span class="dim">streaming every evaluation as it arrives</span></span>
+<div class="toolbar">
+  <span class="row gap-sm small"><span class="lottie lot-inline" data-lottie="/static/lottie/live-pulse.json" style="height:20px;width:20px"><span class="fallback live-dot"></span></span><b id="lvstate">live</b></span>
+  <button class="ghost sm" id="lvpause" onclick="togglePause()">{{ icon('play', 13) }} pause</button>
+  <span class="sp"></span>
   <span class="row wrap gap-sm muted xs"><span class="dot identity_override"></span>identity override<span class="dot segment_override"></span>segment<span class="dot split"></span>split<span class="dot default"></span>default</span>
+  <span class="count"><b id="lvcount">{{ recent|length }}</b> shown</span>
 </div>
-<div hx-ext="sse" sse-connect="/stream/identity?env={{ env }}&format=html"><div class="rows" id="feed" sse-swap="identity" hx-swap="afterbegin" hx-target="#feed">{% for ev in recent %}{% include "_row.html" %}{% endfor %}</div></div>
+<div class="card pad0" hx-ext="sse" sse-connect="/stream/identity?env={{ env }}&format=html">
+  <div class="tablewrap"><table class="dtable">
+    <thead><tr><th style="width:94px">time</th><th style="width:118px">identity</th><th>flags served</th><th style="width:15%">traits</th><th style="width:15%">segments</th></tr></thead>
+    <tbody id="feed" sse-swap="identity" hx-swap="afterbegin" hx-target="#feed">{% for ev in recent %}{% include "_row.html" %}{% endfor %}</tbody>
+  </table></div>
+</div>
 {% if not recent %}{{ empty('No evaluations yet', 'Evaluate an identity through an SDK (POST /api/v1/identities/). Flags-only and local-evaluation calls never fire the webhook.', '/doctor', 'run doctor', 'live') }}{% endif %}
+<script>
+const FEED = document.getElementById('feed');
+let paused = false;
+function togglePause(){paused=!paused;document.getElementById('lvstate').textContent=paused?'paused':'live';
+  document.getElementById('lvpause').textContent=paused?'resume':'pause';FEED.classList.toggle('paused',paused)}
+// drop rows the user cannot see anyway, and keep the count honest
+document.body.addEventListener('htmx:beforeSwap', e => { if (e.target === FEED && paused) e.preventDefault(); });
+document.body.addEventListener('htmx:afterSwap', e => { if (e.target !== FEED) return;
+  while (FEED.rows.length > 200) FEED.deleteRow(FEED.rows.length - 1);
+  document.getElementById('lvcount').textContent = FEED.rows.length; });
+function openEval(id, env, at){ htmx.ajax('GET', '/live/row?identity=' + encodeURIComponent(id) + '&env=' + env + '&at=' + encodeURIComponent(at), {target:'#drawer', swap:'innerHTML'}); }
+</script>
 {% endblock %}
