@@ -9,8 +9,6 @@ usage: python3 scripts/overflow.py [base-url]
 """
 from __future__ import annotations
 
-import json
-import pathlib
 import shutil
 import subprocess
 import sys
