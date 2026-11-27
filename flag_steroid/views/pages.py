@@ -12,14 +12,22 @@ from fastapi.templating import Jinja2Templates
 
 from .. import db, doctor
 from ..checks import runner
-from ..insights import value_change, why
+from ..insights import aggregates, value_change, why
 from . import links
+
+try:
+    import pyfiglet
+
+    WORDMARK = pyfiglet.figlet_format("flag-steroid", font="ansi_shadow", width=200).rstrip()
+except Exception:  # pragma: no cover
+    WORDMARK = "flag-steroid"
 
 router = APIRouter()
 T = Jinja2Templates(directory=str(Path(__file__).with_name("templates")))
 T.env.filters["ts"] = lambda d: d.strftime("%H:%M:%S") if isinstance(d, datetime) else (d or "")
 T.env.filters["dt"] = lambda d: d.strftime("%Y-%m-%d %H:%M:%S") if isinstance(d, datetime) else (d or "")
 T.env.globals["ladder"] = why.ladder
+T.env.filters["int_ts"] = lambda d: int(d.timestamp()) if isinstance(d, datetime) else d
 T.env.globals["loads"] = lambda v: v if isinstance(v, (dict, list)) else json.loads(v or "null")
 
 
@@ -49,12 +57,22 @@ async def _stack() -> dict:
     return {"status": "WARN", "label": f"quiet {int(age // 60)} min", "detail": "no identity evaluation recently"}
 
 
-@router.get("/", response_class=HTMLResponse)
-async def overview(request: Request) -> HTMLResponse:
+async def _stats() -> dict:
     s = {}
     s["evals"] = (await db.fetch_one("select count(*) as n from identity_event where received_at > now() - interval '24 hours'"))["n"]
     s["identities"] = (await db.fetch_one("select count(distinct identity) as n from identity_event where received_at > now() - interval '24 hours'"))["n"]
     s["flips"] = (await db.fetch_one("select count(*) as n from identity_value_change where changed_at > now() - interval '24 hours'"))["n"]
+    return s
+
+
+@router.get("/", response_class=HTMLResponse)
+async def landing(request: Request) -> HTMLResponse:
+    return await render(request, "landing.html", s=await _stats(), wordmark=WORDMARK, page="home")
+
+
+@router.get("/overview", response_class=HTMLResponse)
+async def overview(request: Request) -> HTMLResponse:
+    s = await _stats()
     s["exps"] = (await db.fetch_one("select count(*) as n from fs_experiment"))["n"]
     s["failing"] = (await db.fetch_one("select count(*) as n from (select distinct on (experiment_id) status from check_run order by experiment_id, ran_at desc) l where status = 'FAIL'"))["n"]
     rows = await doctor.run()
@@ -138,7 +156,14 @@ async def experiment(request: Request, exp_id: int, run: int = 1) -> HTMLRespons
         row = await db.fetch_one("select report from check_run where experiment_id = :x order by ran_at desc limit 1", x=exp_id)
         report = (row["report"] if isinstance(row["report"], dict) else json.loads(row["report"])) if row else await runner.run(exp_id)
     x = await db.fetch_one("select x.environment_id, e.api_key, e.project_id from fs_experiment x join fs_environment e on e.id = x.environment_id where x.id = :i", i=exp_id)
-    return await render(request, "experiment.html", envs=await _envs(), r=report, page="experiments", fs_link=links.experiment(x["project_id"], x["api_key"], exp_id) if x else "#")
+    from ..checks import context as ctxmod
+
+    try:
+        ctx = await ctxmod.load(exp_id)
+        series = await aggregates.experiment_series(ctx) if ctx.started_at else None
+    except Exception:  # charts are decoration; the checks are the product
+        series = None
+    return await render(request, "experiment.html", envs=await _envs(), r=report, series=series, page="experiments", fs_link=links.experiment(x["project_id"], x["api_key"], exp_id) if x else "#")
 
 
 @router.get("/experiments/{exp_id}/report.json")
@@ -165,3 +190,29 @@ async def settings_page(request: Request) -> HTMLResponse:
             "flagsmith db": "configured" if s.flagsmith_database_url else "not set", "slack target": "set" if (meta.get("slack_webhook_url") or __import__("os").environ.get("STEROID_SLACK_WEBHOOK_URL")) else "none",
             "last sync": meta.get("last_sync", "never"), "ingest queue": writer.queue.qsize(), "identity retention days": s.steroid_identity_retention_days}
     return await render(request, "settings.html", envs=await _envs(), info=info, page="settings")
+
+
+@router.get("/flags", response_class=HTMLResponse)
+async def flags(request: Request, env: int = 0) -> HTMLResponse:
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    return await render(request, "flags.html", envs=envs, env=env, cards=await aggregates.flag_cards(env), page="flags")
+
+
+@router.get("/flags/{feature}", response_class=HTMLResponse)
+async def flag(request: Request, feature: str, env: int = 0) -> HTMLResponse:
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    d = await aggregates.flag_detail(env, feature)
+    x = [int(h.timestamp()) for h in d["hours"]]
+    charts = {"vals": {"x": x, "series": [{"label": v, "color": d["colors"][v], "data": d["series"][v]} for v in d["vals"]],
+                         "marks": [{"t": int(c["changed_at"].timestamp()), "label": c["changed_by"]} for c in d["changes"]]},
+              "kinds": {"x": x, "height": 160, "series": [{"label": k, "color": kc, "data": d["kind_series"][k]} for k, kc in
+                                                           [("default", "#5c6572"), ("segment", "#58a6ff"), ("split", "#ffb020"), ("override", "#d2a8ff")]]}}
+    f = await db.fetch_one("select f.id, e.project_id, e.api_key from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e and f.name = :n", e=env, n=feature)
+    return await render(request, "flag.html", envs=envs, env=env, d=d, charts=charts, page="flags", fs_link=links.feature(f["project_id"], f["api_key"], f["id"]) if f else "#")
+
+
+@router.get("/changes", response_class=HTMLResponse)
+async def changes(request: Request) -> HTMLResponse:
+    return await render(request, "changes.html", envs=await _envs(), rows=await aggregates.changes_feed(), page="changes")

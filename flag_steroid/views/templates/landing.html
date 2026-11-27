@@ -1,0 +1,22 @@
+{% extends "base.html" %}{% block title %}flag-steroid — your Flagsmith, with receipts{% endblock %}{% block body %}
+<section class="landing">
+<pre id="wave" aria-hidden="true" class="wave"></pre>
+<pre class="wordmark" aria-label="flag-steroid">{{ wordmark }}</pre>
+<p class="tagline"><span class="type">every evaluation, with the reason. every experiment, checked.</span></p>
+<p class="sub">An open-source sidecar for self-hosted Flagsmith. One container. No licence, no public hostname, no Kafka.</p>
+<div class="row wrap" style="justify-content:center;gap:10px;margin:18px 0 6px"><a class="btn primary" href="/flags">open the dashboards</a><a class="btn" href="/live">watch live</a><a class="btn ghost" href="https://github.com/himanshu007-creator/flag-steroid">github</a></div>
+</section>
+<section class="grid g3 counters">
+<div class="card stat"><div class="v" data-n="{{ s.evals }}">0</div><div class="l">evaluations explained · 24 h</div></div>
+<div class="card stat"><div class="v" data-n="{{ s.flips }}">0</div><div class="l">value flips with a cause · 24 h</div></div>
+<div class="card stat"><div class="v" data-n="{{ s.identities }}">0</div><div class="l">identities observed · 24 h</div></div>
+</section>
+<section class="grid g2">
+<a class="card pillar" href="/flags"><div class="glyph">▦</div><h2>What is on, for whom, right now</h2><p>Every flag with its variant split, reason mix and 24 h traffic. The prod truth table Flagsmith's Usage tab cannot give you.</p><div class="vs">Stock Flagsmith: one evaluation count per flag, an hour late.</div></a>
+<a class="card pillar" href="/identities"><div class="glyph">⟲</div><h2>Why did this user flip?</h2><p>Replay any identity at any time. Each change is attributed to a trait, a config change (with the audit entry), an override or an experiment.</p><div class="vs">Stock Flagsmith: no history, no cause.</div></a>
+<a class="card pillar" href="/experiments"><div class="glyph">8</div><h2>Which experiments are silently garbage?</h2><p>8 checks that reproduce Flagsmith's results query and report what it dropped: wrong-case events, orphans, unkeyed variants, stuck overrides, split drift.</p><div class="vs">Stock Flagsmith: the results page shows the survivors only.</div></a>
+<a class="card pillar" href="/changes"><div class="glyph">⚑</div><h2>What changed, how risky was it, undo it</h2><p>Every flag change with before/after, a 0–100 risk score, the identities it moved, five incident-derived guards, and a Revert button. Posted to Slack.</p><div class="vs">Stock Flagsmith: audit log on paid tiers, no diff, no blast radius.</div></a>
+</section>
+<p class="dim small" style="text-align:center;margin-top:22px">guardrail kill-switch · doctor · what-if audience estimate · debt board · env drift · <kbd>⌘K</kbd> ask</p>
+<script src="/static/hero.js"></script>
+{% endblock %}

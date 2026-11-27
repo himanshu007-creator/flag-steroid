@@ -21,8 +21,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS identity_event_dedupe ON identity_event (body_
 CREATE INDEX IF NOT EXISTS identity_event_env_time ON identity_event (environment_id, received_at DESC);
 CREATE INDEX IF NOT EXISTS identity_event_identity ON identity_event (environment_id, identity, received_at DESC);
 
-CREATE TABLE IF NOT EXISTS flag_eval_hourly (environment_id int, feature text, value text, hour timestamptz, evaluations bigint, identities bigint,
-  primary key (environment_id, feature, value, hour));
+-- one-off migration: the pre-D33 rollup table (never filled) lacked reason_kind; recreate it
+DO $$ BEGIN IF EXISTS (select 1 from information_schema.tables where table_name='flag_eval_hourly') AND NOT EXISTS (select 1 from information_schema.columns where table_name='flag_eval_hourly' and column_name='reason_kind') THEN DROP TABLE flag_eval_hourly; END IF; END $$;
+-- hourly rollup written by the ingest writer (ponytail: evaluations only; identities are counted from identity_event on demand)
+CREATE TABLE IF NOT EXISTS flag_eval_hourly (environment_id int, feature text, value text, reason_kind text, hour timestamptz, evaluations bigint,
+  primary key (environment_id, feature, value, reason_kind, hour));
 
 CREATE TABLE IF NOT EXISTS audit_event (id bigint primary key, created_at timestamptz, log text, author_email text, author_id int, project_id int, environment_id int,
   related_object_type text, related_object_id int, raw jsonb, received_at timestamptz);

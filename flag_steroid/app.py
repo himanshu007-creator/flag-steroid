@@ -27,6 +27,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def lifespan(app: FastAPI):
     await db.apply_schema()
     await writer.init_seq()
+    from .insights import aggregates
+
+    n = await aggregates.backfill_if_empty()
+    if n:
+        logging.getLogger("steroid").info("backfilled flag_eval_hourly: %d rows", n)
     tasks = [asyncio.create_task(writer.run()), asyncio.create_task(poller.run())]
     yield
     for t in tasks:
