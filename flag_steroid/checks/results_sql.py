@@ -35,7 +35,7 @@ conversions as (
   where x.quarantined = 0
   group by x.identifier
 )
-select x.variant, count(*) as n, coalesce(sum(c.n), 0) as sum, sum(x.quarantined) as quarantined
+select x.variant, count(*) as n, coalesce(sum(c.n), 0) as sum, sum(x.quarantined) as quarantined, count(*) filter (where c.n > 0) as converters
 from exposures x left join conversions c on c.identifier = x.identifier
 group by x.variant order by x.variant
 """
@@ -51,5 +51,5 @@ async def results(env_key: str, feature: str, metric_events: list[str], started_
         if r["quarantined"]:
             out["excluded_identities"] += int(r["quarantined"])
         else:
-            out["variants"][r["variant"]] = {"n": int(r["n"]), "sum": int(r["sum"])}
+            out["variants"][r["variant"]] = {"n": int(r["n"]), "sum": int(r["sum"]), "converters": int(r["converters"] or 0)}
     return out

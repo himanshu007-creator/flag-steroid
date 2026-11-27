@@ -25,8 +25,8 @@ async def events(db_url, monkeypatch):
 async def test_results_reconcile_with_flagsmith(events):
     now, stats = events
     r = await results_sql.results("envkey", "checkout_button", ["purchase"], started_at=now - timedelta(hours=4), ended_at=None, eng=db.engine())
-    assert r["variants"]["control"] == {"n": 150, "sum": 11}
-    assert r["variants"]["variant_a"] == {"n": 155, "sum": 19}
+    assert r["variants"]["control"] == {"n": 150, "sum": 11, "converters": 11}
+    assert r["variants"]["variant_a"] == {"n": 155, "sum": 19, "converters": 19}
     assert r["excluded_identities"] == 5
     # what Flagsmith silently dropped on this set, which the checks will surface
     assert stats["conv_ok"] == 30 and stats["conv_wrongcase"] == 4 and stats["pre_exposure"] == 5 and stats["orphan"] == 5

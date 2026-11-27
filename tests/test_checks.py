@@ -114,5 +114,5 @@ async def test_split_drift(ctx):
 async def test_runner_report(ctx):
     report = await runner.run(1, ctx=ctx)
     assert [c["name"] for c in report["checks"]] == ck.ORDER and report["status"] == "FAIL"
-    assert report["steroid_numbers"]["variants"]["control"] == {"n": 150, "sum": 11}
+    assert report["steroid_numbers"]["variants"]["control"] == {"n": 150, "sum": 11, "converters": 11}
     assert (await db.fetch_one("select count(*) as n from check_run"))["n"] == 1

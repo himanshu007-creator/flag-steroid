@@ -171,7 +171,13 @@ async def experiment_series(ctx) -> dict:
         where environment_key = :k and event = '$flag_exposure' and feature_name = :f and timestamp >= cast(:t0 as timestamptz) and timestamp < cast(:t1 as timestamptz)
         group by identifier, variant)
       select date_trunc('hour', t) as hour, variant, count(*) as n from first group by 1,2 order by 1""", ctx.eng(), k=ctx.env_key, f=ctx.feature, t0=ctx.started_at, t1=ctx.window_end)
-    hours = sorted({r["hour"] for r in rows})
+    hs = sorted({r["hour"] for r in rows})
+    hours = []
+    if hs:  # every hour from the first exposure to now, so the cumulative curve carries forward
+        h, end = hs[0], datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        while h <= end:
+            hours.append(h)
+            h += timedelta(hours=1)
     variants = sorted({r["variant"] for r in rows}, key=lambda v: (v != "control", v))
     cum = {v: [] for v in variants}
     run = dict.fromkeys(variants, 0)
@@ -183,13 +189,13 @@ async def experiment_series(ctx) -> dict:
     res = await results_sql.results(ctx.env_key, ctx.feature, ctx.metric_events, ctx.started_at, ctx.ended_at, ctx.eng(), ctx.events_table)
     arms = []
     ctrl = res["variants"].get("control")
-    pc = (ctrl["sum"] / ctrl["n"]) if ctrl and ctrl["n"] else None
+    pc = (ctrl.get("converters", 0) / ctrl["n"]) if ctrl and ctrl["n"] else None
     for v in variants:
         a = res["variants"].get(v)
         if not a or not a["n"]:
-            arms.append({"name": v, "n": 0, "conv": 0, "rate": None})
+            arms.append({"name": v, "n": 0, "conv": 0, "events": 0, "rate": None})
             continue
-        n, c = a["n"], a["sum"]
+        n, c = a["n"], a.get("converters", 0)  # converting identities, not conversion events (count metric sums events)
         p = c / n
         se = (p * (1 - p) / n) ** 0.5 if 0 < p < 1 else (1 / n) ** 0.5
         lift = (p - pc) / pc if pc else None
@@ -200,7 +206,7 @@ async def experiment_series(ctx) -> dict:
             if se_d:
                 z = (p - pc) / se_d
                 sig = "up" if z > 1.96 else "down" if z < -1.96 else "flat"
-        arms.append({"name": v, "n": n, "conv": c, "rate": p, "lo": lo, "hi": hi, "lift": lift, "sig": sig})
+        arms.append({"name": v, "n": n, "conv": c, "events": a["sum"], "rate": p, "lo": lo, "hi": hi, "lift": lift, "sig": sig})
     palette = _palette(variants)
     return {"x": [int(h.timestamp()) for h in hours], "series": [{"label": v, "color": palette[v], "data": cum[v]} for v in variants], "stacked": False,
             "arms": arms, "colors": palette, "max_rate": max([a["hi"] for a in arms if a.get("rate") is not None] or [0.05])}

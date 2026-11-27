@@ -16,7 +16,7 @@
         labels.forEach((l, k) => { const v = raw[k + 1][i]; if (v) h += '<div><span class="sw" style="background:' + cfg.series[k].color + '"></span>' + l + ' <b>' + v + '</b></div>'; });
         tip.innerHTML = h; tip.style.display = 'block'; tip.style.left = Math.max(0, Math.min(u.cursor.left + 12, el.clientWidth - 170)) + 'px'; tip.style.top = Math.max(0, u.cursor.top - 10) + 'px'; }
     } };
-    const opts = { width: el.clientWidth || 600, height: cfg.height || 220, series, bands, legend: { show: false }, cursor: { points: { size: 6 }, y: false }, plugins: [plugin],
+    const opts = { width: el.clientWidth || 600, height: cfg.height || 220, series, bands, legend: { show: false }, scales: { y: { range: (u, min, max) => [0, Math.max(1, max) * 1.08] } }, cursor: { points: { size: 6 }, y: false }, plugins: [plugin],
       axes: [{ stroke: DIM, grid: { show: false }, ticks: { show: false }, font: '11px ui-monospace' }, { stroke: DIM, grid: { stroke: GRID }, ticks: { show: false }, size: 44, font: '11px ui-monospace' }] };
     const u = new uPlot(opts, cfg.stacked === false ? raw : stack(raw), el);
     addEventListener('resize', () => u.setSize({ width: el.clientWidth, height: cfg.height || 220 }));
