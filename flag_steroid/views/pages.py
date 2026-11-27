@@ -1,6 +1,7 @@
 """HTML views: Debugger (SSE), identity timeline, /why card, experiments + health page, doctor. Jinja + htmx, no build step."""
 from __future__ import annotations
 
+import asyncio
 import json
 from dataclasses import asdict
 from datetime import UTC, datetime
@@ -173,10 +174,9 @@ async def overview(request: Request) -> HTMLResponse:
     s = await _stats()
     s["exps"] = (await db.fetch_one("select count(*) as n from fs_experiment"))["n"]
     s["failing"] = (await db.fetch_one("select count(*) as n from (select distinct on (experiment_id) status from check_run order by experiment_id, ran_at desc) l where status = 'FAIL'"))["n"]
-    rows = await doctor.run()
+    rows, envs = await asyncio.gather(doctor.run(), _envs())
     keep = ("Flagsmith API + auth", "task processor", "identity webhooks", "organisation (audit) webhook", "identity webhook traffic (24h)", "Flagsmith DB · events table")
     stack_rows = [r for r in rows if r.name in keep]
-    envs = await _envs()
     env = int(request.query_params.get("env") or 0) or (envs[0]["id"] if envs else 0)
     # three health gauges: what share of flags, experiments and recent changes are in good shape
     cards = await aggregates.flag_cards(env) if env else []
@@ -331,7 +331,7 @@ async def experiment_json(exp_id: int) -> JSONResponse:
 
 @router.get("/doctor", response_class=HTMLResponse)
 async def doctor_page(request: Request, format: str = ""):
-    rows = await doctor.run()
+    rows = await doctor.run(force=True)
     if format == "json":
         return JSONResponse([asdict(r) for r in rows])
     return await render(request, "doctor.html", envs=await _envs(), rows=rows, page="doctor")

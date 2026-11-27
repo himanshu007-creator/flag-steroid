@@ -2,7 +2,9 @@
 reason_kind = first token of Flagsmith's reason (DEFAULT/STATIC → default, TARGETING_MATCH → segment, SPLIT → split, IDENTITY… → override)."""
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from datetime import UTC, datetime, timedelta
 
 from .. import db, stats
@@ -52,19 +54,40 @@ def _palette(values: list[str]) -> dict[str, str]:
     return {v: PALETTE[i % len(PALETTE)] for i, v in enumerate(values)}
 
 
-async def flag_cards(env_id: int, hours: int = 24) -> list[dict]:
-    feats = await db.fetch_all("select f.id, f.name, f.type, f.created_at from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e order by f.name", e=env_id)
-    latest = await db.fetch_all(f"""with last as (
+_CARDS: dict[tuple[int, int], tuple[float, list[dict]]] = {}
+_CARDS_TTL = 12.0
+
+
+async def flag_cards(env_id: int, hours: int = 24, fresh: bool = False) -> list[dict]:
+    """Cached briefly. The widest query expands every evaluation in the window to find each identity's latest
+    value per flag, which is the single biggest cost in the UI; the overview, the flags page and the MCP
+    list_flags tool all want the same answer, and the underlying rollup only moves hourly."""
+    key = (env_id, hours)
+    now = time.monotonic()
+    hit = _CARDS.get(key)
+    if not fresh and hit and now - hit[0] < _CARDS_TTL:
+        return hit[1]
+    cards = await _flag_cards(env_id, hours)
+    _CARDS[key] = (now, cards)
+    return cards
+
+
+async def _flag_cards(env_id: int, hours: int = 24) -> list[dict]:
+    # eight independent reads: issue them together, because the widest one scans every evaluation in the window
+    feats, latest, hourly, totals, flips, changes, last_eval, one_value = await asyncio.gather(
+        db.fetch_all("select f.id, f.name, f.type, f.created_at from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e order by f.name", e=env_id),
+        db.fetch_all(f"""with last as (
         select distinct on (identity, f->>'feature') identity, f->>'feature' as feature, f->>'value' as value, {KIND_SQL} as kind
         from identity_event, jsonb_array_elements(flags) f where environment_id = :e and received_at > now() - make_interval(hours => :h)
         order by identity, f->>'feature', received_at desc)
-      select feature, value, kind, count(*) as identities from last group by 1,2,3""", e=env_id, h=hours)
-    hourly = await db.fetch_all("select feature, hour, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(hours => :h) group by 1,2 order by 2", e=env_id, h=hours)
-    totals = await db.fetch_all("select feature, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(hours => :h) group by 1", e=env_id, h=hours)
-    flips = await db.fetch_all("select feature, count(*) as n from identity_value_change where env_id = :e and changed_at > now() - make_interval(hours => :h) group by 1", e=env_id, h=hours)
-    changes = await db.fetch_all("select distinct on (feature) feature, changed_at, changed_by, new_state->>'feature_state_value' as new from flag_change where environment_id = :e order by feature, changed_at desc", e=env_id)
-    last_eval = await db.fetch_all("select feature, max(hour) as last, min(hour) as first from flag_eval_hourly where environment_id = :e group by 1", e=env_id)
-    one_value = await db.fetch_all("select feature, count(distinct value) as nv from flag_eval_hourly where environment_id = :e and hour > now() - interval '30 days' group by 1", e=env_id)
+      select feature, value, kind, count(*) as identities from last group by 1,2,3""", e=env_id, h=hours),
+        db.fetch_all("select feature, hour, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(hours => :h) group by 1,2 order by 2", e=env_id, h=hours),
+        db.fetch_all("select feature, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(hours => :h) group by 1", e=env_id, h=hours),
+        db.fetch_all("select feature, count(*) as n from identity_value_change where env_id = :e and changed_at > now() - make_interval(hours => :h) group by 1", e=env_id, h=hours),
+        db.fetch_all("select distinct on (feature) feature, changed_at, changed_by, new_state->>'feature_state_value' as new from flag_change where environment_id = :e order by feature, changed_at desc", e=env_id),
+        db.fetch_all("select feature, max(hour) as last, min(hour) as first from flag_eval_hourly where environment_id = :e group by 1", e=env_id),
+        db.fetch_all("select feature, count(distinct value) as nv from flag_eval_hourly where environment_id = :e and hour > now() - interval '30 days' group by 1", e=env_id),
+    )
     by = lambda rows, key="feature": {r[key]: r for r in rows}  # noqa: E731
     T, F, C, L, NV = by(totals), by(flips), by(changes), by(last_eval), by(one_value)
     now = datetime.now(UTC)

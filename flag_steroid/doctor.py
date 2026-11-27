@@ -1,6 +1,7 @@
 """`steroid doctor`: the self-hosting checklist nobody has. Each row PASS/WARN/FAIL with what to do."""
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -21,7 +22,23 @@ class Row:
     fix: str = ""
 
 
-async def run() -> list[Row]:
+_CACHE: tuple[float, list[Row]] | None = None
+_TTL = 15.0
+
+
+async def run(force: bool = False) -> list[Row]:
+    """Cached for a few seconds: these checks make live calls to Flagsmith and are read by the overview,
+    the setup poll, the MCP health tool and the doctor page itself. Pass force=True for an explicit re-run."""
+    global _CACHE
+    now = time.monotonic()
+    if not force and _CACHE and now - _CACHE[0] < _TTL:
+        return _CACHE[1]
+    rows = await _run()
+    _CACHE = (now, rows)
+    return rows
+
+
+async def _run() -> list[Row]:
     s = settings()
     rows: list[Row] = []
     # 1 our DB

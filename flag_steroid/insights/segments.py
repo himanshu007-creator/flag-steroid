@@ -9,6 +9,7 @@ Nothing here calls the Flagsmith API.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 
 from .. import db
@@ -61,7 +62,24 @@ async def _project_of(env_id: int) -> int:
     return row["project_id"] if row else 0
 
 
-async def reach(env_id: int, days: int = 14) -> dict:
+_REACH: dict[tuple[int, int], tuple[float, dict]] = {}
+_REACH_TTL = 12.0
+
+
+async def reach(env_id: int, days: int = 14, fresh: bool = False) -> dict:
+    """Cached briefly: replaying every segment's rules against every observed identity is pure Python over a
+    trait snapshot, and the segments page, its drawer and the MCP tool all ask for the same answer."""
+    key = (env_id, days)
+    now = time.monotonic()
+    hit = _REACH.get(key)
+    if not fresh and hit and now - hit[0] < _REACH_TTL:
+        return hit[1]
+    out = await _reach(env_id, days)
+    _REACH[key] = (now, out)
+    return out
+
+
+async def _reach(env_id: int, days: int = 14) -> dict:
     """Per segment: the rules, how many observed identities match them now, how many Flagsmith itself
     reported as members, and which flags the segment actually decided in the last 24 hours."""
     project = await _project_of(env_id)
