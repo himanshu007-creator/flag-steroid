@@ -258,7 +258,8 @@ async def debt(env_id: int, days: int = 30) -> list[dict]:
     feats = await db.fetch_all("select f.id, f.name, f.created_at from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e order by f.name", e=env_id)
     served = await db.fetch_all("select feature, value, sum(evaluations) as n, min(hour) as first, max(hour) as last from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(days => :d) group by 1,2", e=env_id, d=days)
     daily = await db.fetch_all("select feature, date_trunc('day', hour) as day, count(distinct value) as nv, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(days => :d) group by 1,2 order by 2", e=env_id, d=days)
-    changes = await db.fetch_all("select feature, max(changed_at) as last, count(*) as n from flag_change where environment_id = :e and changed_at > now() - make_interval(days => :d) group by 1", e=env_id, d=days)
+    changes = await db.fetch_all("select feature, max(changed_at) as last, count(*) as n from flag_change where environment_id = :e and changed_at > now() - make_interval(days => :d) "
+                                 "and previous_state->>'enabled' is not null group by 1", e=env_id, d=days)  # creation emits a FLAG_UPDATED with an empty previous state; not a change
     live_exp = {r["name"] for r in await db.fetch_all("select f.name from fs_experiment x join fs_feature f on f.id = x.feature_id where x.environment_id = :e and x.status in ('running','paused')", e=env_id)}
     overrides = await db.fetch_all("select feature, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and reason_kind = 'override' and hour > now() - make_interval(days => :d) group by 1", e=env_id, d=days)
     now = datetime.now(UTC)
