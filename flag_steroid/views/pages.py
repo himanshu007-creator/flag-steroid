@@ -266,3 +266,54 @@ async def revert(change_id: int):
     finally:
         await api.aclose()
     return RedirectResponse("/changes", status_code=303)
+
+
+@router.get("/whatif", response_class=HTMLResponse)
+async def whatif_page(request: Request, env: int = 0, seg: int | None = None) -> HTMLResponse:
+    from ..insights import rules as R
+
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    q = request.query_params
+    conds = []
+    for i in range(3):
+        if q.get(f"p{i}") and q.get(f"v{i}", "") != "" or q.get(f"o{i}") in ("IS_SET", "IS_NOT_SET") and q.get(f"p{i}"):
+            conds.append({"property": q.get(f"p{i}"), "operator": q.get(f"o{i}") or "EQUAL", "value": q.get(f"v{i}", "")})
+        else:
+            conds.append(None)
+    active = [c for c in conds if c]
+    r = await aggregates.whatif(env, active, seg) if active else None
+    segments = await db.fetch_all("select s.id, s.name from fs_segment s join fs_environment e on e.project_id = s.project_id where e.id = :e and s.name not like 'experiment-%' order by s.name", e=env)
+    return await render(request, "whatif.html", envs=envs, env=env, keys=await aggregates.trait_keys(env), ops=R.OPERATORS, conds=conds, seg=seg, segments=segments, r=r, page="whatif")
+
+
+@router.get("/debt", response_class=HTMLResponse)
+async def debt_page(request: Request, env: int = 0, days: int = 30) -> HTMLResponse:
+    envs = await _envs()
+    env = env or (envs[0]["id"] if envs else 0)
+    return await render(request, "debt.html", envs=envs, env=env, days=days, rows=await aggregates.debt(env, days), page="debt")
+
+
+@router.post("/debt/{feature_id}/archive")
+async def archive(feature_id: int):
+    from fastapi.responses import RedirectResponse
+
+    from ..notify import slack
+    from ..sync.flagsmith_api import Flagsmith
+
+    f = await db.fetch_one("select id, name, project_id from fs_feature where id = :i", i=feature_id)
+    if f:
+        api = Flagsmith()
+        try:
+            r = await api.c.patch(f"/projects/{f['project_id']}/features/{f['id']}/", json={"is_archived": True})
+            await slack.post({"text": f":wastebasket: archived *{f['name']}* in Flagsmith from the flag-steroid debt board ({r.status_code})"})
+        finally:
+            await api.aclose()
+    return RedirectResponse("/debt", status_code=303)
+
+
+@router.get("/drift", response_class=HTMLResponse)
+async def drift_page(request: Request, project: int = 0) -> HTMLResponse:
+    envs = await _envs()
+    project = project or ((await db.fetch_one("select min(project_id) as p from fs_environment")) or {}).get("p") or 0
+    return await render(request, "drift.html", envs=envs, d=await aggregates.drift(project), page="drift")

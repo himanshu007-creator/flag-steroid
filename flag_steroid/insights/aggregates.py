@@ -210,3 +210,97 @@ async def experiment_series(ctx) -> dict:
     palette = _palette(variants)
     return {"x": [int(h.timestamp()) for h in hours], "series": [{"label": v, "color": palette[v], "data": cum[v]} for v in variants], "stacked": False,
             "arms": arms, "colors": palette, "max_rate": max([a["hi"] for a in arms if a.get("rate") is not None] or [0.05])}
+
+
+async def trait_snapshot(env_id: int, days: int = 14) -> list[dict]:
+    """Latest traits per identity (observed remote-eval identities only)."""
+    return await db.fetch_all("select distinct on (identity) identity, traits, received_at from identity_event where environment_id = :e and received_at > now() - make_interval(days => :d) "
+                              "order by identity, received_at desc", e=env_id, d=days)
+
+
+async def trait_keys(env_id: int) -> list[dict]:
+    return await db.fetch_all("select k as key, count(distinct identity) as identities, count(distinct t.value) as distinct_values, (array_agg(distinct t.value))[1:5] as sample "
+                              "from identity_event, jsonb_each_text(traits) t(k, value) where environment_id = :e and received_at > now() - interval '14 days' group by k order by 2 desc", e=env_id)
+
+
+async def whatif(env_id: int, conditions: list[dict], current_segment_id: int | None = None) -> dict:
+    """Replay proposed conditions against the latest trait snapshot. If current_segment_id is given, compare to that segment's rules."""
+    import json as _json
+
+    from . import rules as R
+
+    snap = await trait_snapshot(env_id)
+    proposed = R.simple_rules(conditions)
+    now_rules = None
+    if current_segment_id:
+        seg = await db.fetch_one("select rules from fs_segment where id = :s", s=current_segment_id)
+        if seg:
+            now_rules = seg["rules"] if isinstance(seg["rules"], list) else _json.loads(seg["rules"] or "[]")
+    hits, now_hits, gained, lost = [], 0, [], []
+    for r in snap:
+        traits = r["traits"] if isinstance(r["traits"], dict) else _json.loads(r["traits"] or "{}")
+        p = R.match_segment(proposed, traits)
+        c = R.match_segment(now_rules, traits) if now_rules is not None else False
+        if p:
+            hits.append({"identity": r["identity"], "traits": traits})
+        now_hits += c
+        if p and not c:
+            gained.append({"identity": r["identity"], "traits": traits})
+        if c and not p:
+            lost.append({"identity": r["identity"], "traits": traits})
+    return {"total": len(snap), "matches": len(hits), "sample": hits[:5], "now": now_hits if now_rules is not None else None,
+            "gained": len(gained), "lost": len(lost), "gained_sample": gained[:5], "lost_sample": lost[:5]}
+
+
+async def debt(env_id: int, days: int = 30) -> list[dict]:
+    """Evidence-based flag debt: what each flag actually served, not when it was last edited."""
+    feats = await db.fetch_all("select f.id, f.name, f.created_at from fs_feature f join fs_environment e on e.project_id = f.project_id where e.id = :e order by f.name", e=env_id)
+    served = await db.fetch_all("select feature, value, sum(evaluations) as n, min(hour) as first, max(hour) as last from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(days => :d) group by 1,2", e=env_id, d=days)
+    daily = await db.fetch_all("select feature, date_trunc('day', hour) as day, count(distinct value) as nv, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and hour > now() - make_interval(days => :d) group by 1,2 order by 2", e=env_id, d=days)
+    changes = await db.fetch_all("select feature, max(changed_at) as last, count(*) as n from flag_change where environment_id = :e and changed_at > now() - make_interval(days => :d) group by 1", e=env_id, d=days)
+    live_exp = {r["name"] for r in await db.fetch_all("select f.name from fs_experiment x join fs_feature f on f.id = x.feature_id where x.environment_id = :e and x.status in ('running','paused')", e=env_id)}
+    overrides = await db.fetch_all("select feature, sum(evaluations) as n from flag_eval_hourly where environment_id = :e and reason_kind = 'override' and hour > now() - make_interval(days => :d) group by 1", e=env_id, d=days)
+    now = datetime.now(UTC)
+    ch = {r["feature"]: r for r in changes}
+    ov = {r["feature"]: int(r["n"]) for r in overrides}
+    out = []
+    for f in feats:
+        rows = [r for r in served if r["feature"] == f["name"]]
+        total = sum(int(r["n"]) for r in rows)
+        values = sorted(rows, key=lambda r: -int(r["n"]))
+        first = min((r["first"] for r in rows), default=None)
+        last = max((r["last"] for r in rows), default=None)
+        data_days = (now - first).days if first else 0
+        spark = [int(r["n"]) for r in daily if r["feature"] == f["name"]]
+        nv = len(values)
+        if not rows or (last and (now - last).days >= 7):
+            verdict, why = "INACTIVE", f"no evaluations in {days} d" if not rows else f"last evaluation {(now - last).days} d ago"
+        elif nv == 1 and data_days >= 7 and f["name"] not in ch and f["name"] not in live_exp:
+            verdict, why = "REMOVE", f"served `{values[0]['value']}` to 100 % of {total} evaluations for {data_days} d, no change, no experiment"
+        elif nv == 1:
+            verdict, why = "PERMANENT?", f"one value for {data_days} d" + (f", changed {ch[f['name']]['n']}× recently" if f["name"] in ch else "") + (", in an experiment" if f["name"] in live_exp else "")
+        else:
+            verdict, why = "ACTIVE", f"{nv} values served; top `{values[0]['value']}` {round(100 * int(values[0]['n']) / total)} %"
+        out.append({"id": f["id"], "name": f["name"], "verdict": verdict, "why": why, "evals": total, "values": [(r["value"], int(r["n"])) for r in values[:4]],
+                    "data_days": data_days, "last_change": ch.get(f["name"], {}).get("last"), "spark": spark, "override_evals": ov.get(f["name"], 0),
+                    "age_days": (now - f["created_at"]).days if f["created_at"] else None,
+                    "fix": {"REMOVE": f"hardcode `{values[0]['value'] if values else ''}` and delete the flag", "INACTIVE": "nothing evaluates it: archive", "PERMANENT?": "decide: permanent config or remove", "ACTIVE": ""}[verdict]})
+    order = {"REMOVE": 0, "INACTIVE": 1, "PERMANENT?": 2, "ACTIVE": 3}
+    return sorted(out, key=lambda r: (order[r["verdict"]], -r["evals"]))
+
+
+async def drift(project_id: int) -> dict:
+    envs = await db.fetch_all("select id, name, api_key from fs_environment where project_id = :p order by id", p=project_id)
+    states = await db.fetch_all("select s.*, f.name as feature from fs_feature_state s join fs_feature f on f.id = s.feature_id where f.project_id = :p", p=project_id)
+    feats = sorted({s["feature"] for s in states})
+    by = {(s["environment_id"], s["feature"]): s for s in states}
+    rows = []
+    for f in feats:
+        cells = []
+        for e in envs:
+            s = by.get((e["id"], f))
+            cells.append({"env": e["name"], "state": s})
+        sig = {(c["state"]["enabled"], str(c["state"]["value"]), c["state"]["segment_overrides"]) if c["state"] else None for c in cells}
+        last = await db.fetch_one("select max(changed_at) as t, (array_agg(changed_by order by changed_at desc))[1] as who from flag_change where feature = :f", f=f)
+        rows.append({"feature": f, "cells": cells, "drifted": len(sig) > 1, "since": last["t"] if last else None, "who": last["who"] if last else None})
+    return {"envs": envs, "rows": rows, "drifted": sum(r["drifted"] for r in rows)}

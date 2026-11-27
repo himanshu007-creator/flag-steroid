@@ -227,6 +227,74 @@ def explain(target: str = typer.Argument(..., help="check name (with --experimen
 
 
 @app.command()
+def stale(env: int = typer.Option(0), days: int = typer.Option(30), as_json: bool = typer.Option(False, "--json")) -> None:
+    """Which flags can I delete? Evidence-based: what each flag actually served, not when it was edited."""
+    from . import db
+    from .insights import aggregates
+
+    async def go():
+        await db.apply_schema()
+        e = env or ((await db.fetch_one("select min(id) as id from fs_environment")) or {}).get("id") or 1
+        return await aggregates.debt(e, days)
+
+    rows = asyncio.run(go())
+    if as_json:
+        print(json.dumps(rows, default=str)); return
+    t = Table(title=f"steroid stale · {days} d"); t.add_column("verdict"); t.add_column("flag"); t.add_column("why"); t.add_column("fix")
+    col = {"REMOVE": "red", "INACTIVE": "dim", "PERMANENT?": "yellow", "ACTIVE": "green"}
+    for r in rows:
+        t.add_row(f"[{col[r['verdict']]}]{r['verdict']}[/]", r["name"], r["why"], r["fix"])
+    con.print(t)
+
+
+@app.command()
+def replay(identifier: str, env: int = typer.Option(0), at: str | None = typer.Option(None), write: str | None = typer.Option(None, help="write a Flagsmith offline/bootstrap flags JSON here")) -> None:
+    """Reproduce a user's exact flag state locally: prints flags + reasons, optionally writes flags.local.json for the SDK's offline handler."""
+    from datetime import datetime
+
+    from . import db
+
+    async def go():
+        await db.apply_schema()
+        e = env or ((await db.fetch_one("select min(id) as id from fs_environment")) or {}).get("id") or 0
+        evs = await db.fetch_all("select received_at, traits, flags from identity_event where environment_id = :e and identity = :i order by received_at", e=e, i=identifier)
+        at_dt = datetime.fromisoformat(at) if at else None
+        return next((x for x in reversed(evs) if not at_dt or x["received_at"] <= at_dt), None)
+
+    st = asyncio.run(go())
+    if not st:
+        con.print("[yellow]no evaluation seen[/]"); raise typer.Exit(1)
+    t = Table(title=f"{identifier} as of {st['received_at']:%Y-%m-%d %H:%M:%S}Z · traits {st['traits']}"); t.add_column("flag"); t.add_column("enabled"); t.add_column("value"); t.add_column("reason")
+    for f in st["flags"]:
+        t.add_row(f["feature"], str(f.get("enabled")), str(f.get("value")), f.get("reason") or "derived")
+    con.print(t)
+    if write:
+        doc = {"identity": identifier, "traits": st["traits"], "flags": [{"feature": {"name": f["feature"], "id": f.get("feature_id")}, "enabled": f.get("enabled"), "feature_state_value": f.get("value")} for f in st["flags"]]}
+        open(write, "w").write(json.dumps(doc, indent=1))
+        con.print(f"[green]✓[/] wrote {write} (feed it to your SDK's offline handler / default flag handler to run the app as {identifier})")
+
+
+@app.command()
+def combos(env: int = typer.Option(0), top: int = typer.Option(10), hours: int = typer.Option(24)) -> None:
+    """Real flag-state combinations by identity count: test the few tuples that cover most users instead of 2^n."""
+    from . import db
+
+    async def go():
+        await db.apply_schema()
+        e = env or ((await db.fetch_one("select min(id) as id from fs_environment")) or {}).get("id") or 1
+        return await db.fetch_all("""with last as (select distinct on (identity) identity, flags from identity_event where environment_id = :e and received_at > now() - make_interval(hours => :h) order by identity, received_at desc),
+            combo as (select identity, string_agg(f->>'feature' || '=' || coalesce(f->>'value','null'), ', ' order by f->>'feature') as c from last, jsonb_array_elements(flags) f group by identity)
+            select c, count(*) as n from combo group by c order by n desc limit :t""", e=e, h=hours, t=top)
+
+    rows = asyncio.run(go())
+    total = sum(r["n"] for r in rows) or 1
+    t = Table(title=f"flag-state combinations · {hours} h"); t.add_column("identities"); t.add_column("share"); t.add_column("combination")
+    for r in rows:
+        t.add_row(str(r["n"]), f"{100 * r['n'] / total:.0f} %", r["c"])
+    con.print(t)
+
+
+@app.command()
 def sync() -> None:
     """One config sync from the Flagsmith Management API."""
     from . import db

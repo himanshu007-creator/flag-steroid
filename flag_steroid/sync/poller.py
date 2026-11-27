@@ -52,6 +52,20 @@ async def sync_once(api: Flagsmith | None = None) -> dict[str, int]:
                                      id=s["id"], project_id=p["id"], name=s["name"], rules=json.dumps(s.get("rules")), now=now)
                     counts["segments"] += 1
                 for e in envs:
+                    try:  # environment defaults per feature + number of segment overrides (drift page)
+                        fstates = await api.list(f"/environments/{e['api_key']}/featurestates/")
+                        segs_ov = await api.list("/features/feature-segments/", environment=e["id"])
+                        ov_count: dict[int, int] = {}
+                        for so in segs_ov:
+                            ov_count[so["feature"]] = ov_count.get(so["feature"], 0) + 1
+                        for fs in fstates:
+                            if fs.get("feature_segment") is not None or fs.get("identity") is not None:
+                                continue
+                            await db.execute("insert into fs_feature_state (environment_id, feature_id, enabled, value, segment_overrides, synced_at) values (:e,:f,:en,:v,:o,:now) "
+                                             "on conflict (environment_id, feature_id) do update set enabled=excluded.enabled, value=excluded.value, segment_overrides=excluded.segment_overrides, synced_at=excluded.synced_at",
+                                             e=e["id"], f=fs["feature"], en=fs.get("enabled"), v=None if fs.get("feature_state_value") is None else str(fs["feature_state_value"]), o=ov_count.get(fs["feature"], 0), now=now)
+                    except httpx.HTTPStatusError as ex:
+                        log.info("featurestates unavailable for env %s: %s", e["name"], ex.response.status_code)
                     try:
                         exps = await api.experiments(e["api_key"])
                         mets = await api.metrics(e["api_key"])

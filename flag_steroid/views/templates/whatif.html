@@ -1,0 +1,20 @@
+{% extends "base.html" %}{% from "_ui.html" import page_head %}{% block title %}flag-steroid · What-if{% endblock %}{% block body %}
+{{ page_head('what-if', 'If I save this rule, who gets hit?', 'you find out after saving. LaunchDarkly\'s Audience view is post-hoc too; nobody estimates at save time.') }}
+<section class="cols"><div class="card"><h3>Proposed rule</h3>
+<form method="get" class="grid" style="gap:8px;margin-top:10px">
+<input type="hidden" name="env" value="{{ env }}">
+{% for i in range(3) %}<div class="row"><select name="p{{ i }}"><option value="">— trait —</option>{% for k in keys %}<option value="{{ k.key }}" {{ 'selected' if conds[i] and conds[i].property==k.key }}>{{ k.key }} ({{ k.identities }} ids, {{ k.distinct_values }} values)</option>{% endfor %}</select>
+<select name="o{{ i }}">{% for op in ops %}<option {{ 'selected' if conds[i] and conds[i].operator==op }}>{{ op }}</option>{% endfor %}</select>
+<input name="v{{ i }}" placeholder="value" value="{{ conds[i].value if conds[i] else '' }}"></div>{% endfor %}
+<div class="row"><label class="small muted">compare with segment <select name="seg"><option value="">— none —</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if seg==s.id }}>{{ s.name }}</option>{% endfor %}</select></label><button class="primary">estimate</button></div></form>
+<p class="xs dim" style="margin-top:8px">Rules are ANDed; same operator semantics as Flagsmith's engine (no percentage split). Replayed against the latest traits of every identity seen in 14 days.</p>
+<h3 style="margin-top:14px">Traits seen</h3><table class="t"><tr><th>trait</th><th class="right">identities</th><th>sample values</th></tr>{% for k in keys %}<tr><td class="mono">{{ k.key }}</td><td class="right mono">{{ k.identities }}</td><td class="small muted">{{ k.sample|join(', ') }}</td></tr>{% endfor %}</table></div>
+<div>{% if r %}<div class="card"><h3>Estimate</h3>
+<div class="row" style="gap:18px;margin-top:10px;align-items:flex-end"><div><div class="mono" style="font-size:34px;font-weight:700;color:var(--accent)">{{ r.matches }}</div><div class="muted small">of {{ r.total }} observed identities ({{ (100 * r.matches / r.total)|round if r.total else 0 }} %)</div></div>
+{% if r.now is not none %}<div><div class="mono" style="font-size:22px;font-weight:700">{{ r.now }} → {{ r.matches }}</div><div class="muted small">vs the segment today · <span class="glyph-ok">+{{ r.gained }}</span> gained · <span class="glyph-fail">−{{ r.lost }}</span> lost</div></div>{% endif %}</div>
+<div class="hbar" style="height:10px;margin-top:12px"><span style="width:{{ (100 * r.matches / r.total) if r.total else 0 }}%;background:var(--accent)"></span></div>
+<h3 style="margin-top:14px">Sample of who would match</h3><table class="t">{% for h in r.sample %}<tr><td><a class="mono" href="/identity/{{ h.identity }}?env={{ env }}">{{ h.identity }}</a></td><td class="small">{% for k, v in h.traits.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td></tr>{% else %}<tr><td class="muted">nobody</td></tr>{% endfor %}</table>
+{% if r.gained_sample %}<h3 style="margin-top:12px">Newly reached</h3><table class="t">{% for h in r.gained_sample %}<tr><td><a class="mono" href="/identity/{{ h.identity }}?env={{ env }}">{{ h.identity }}</a></td><td class="small">{% for k, v in h.traits.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td></tr>{% endfor %}</table>{% endif %}
+{% if r.lost_sample %}<h3 style="margin-top:12px">Would drop out</h3><table class="t">{% for h in r.lost_sample %}<tr><td><a class="mono" href="/identity/{{ h.identity }}?env={{ env }}">{{ h.identity }}</a></td><td class="small">{% for k, v in h.traits.items() %}<code>{{ k }}={{ v }}</code> {% endfor %}</td></tr>{% endfor %}</table>{% endif %}
+<p class="xs dim" style="margin-top:10px">Estimate from observed remote-eval identities; users who never evaluated remotely are not counted.</p></div>{% else %}<div class="empty"><b>Pick a trait, an operator and a value</b>Then see how many real identities the rule would reach before you save it in Flagsmith.</div>{% endif %}</div></section>
+{% endblock %}

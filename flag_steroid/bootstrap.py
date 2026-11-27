@@ -61,6 +61,18 @@ async def seed_demo(api: Flagsmith, creds: dict) -> None:
             (_ok if r2.status_code in (200, 201) else _bad)(f"segment override dark_mode=on for pro_users: {r2.status_code} {r2.text[:120] if r2.status_code >= 300 else ''}")
         else:
             _bad(f"feature-segment for pro_users: {r.status_code} {r.text[:120]}")
+    # a second environment with one drifted flag, so the Drift page has a story (Production: dark_mode on by default, no pro_users override)
+    envs = await api.environments(p)
+    if not any(x["name"] == "Production" for x in envs):
+        prod = (await api.post("/environments/", {"name": "Production", "project": p})).json()
+        try:
+            states = await api.list(f"/environments/{prod['api_key']}/featurestates/")
+            dm = next((x for x in states if x.get("feature") == feats["dark_mode"]["id"] and x.get("feature_segment") is None and x.get("identity") is None), None)
+            if dm:
+                await api.c.patch(f"/environments/{prod['api_key']}/featurestates/{dm['id']}/", json={"enabled": True, "feature_state_value": "on"})
+            _ok("environment Production (dark_mode drifted on purpose)")
+        except httpx.HTTPError as ex:
+            _warn(f"Production env created but could not set drift: {ex}")
     mets = await api.list(f"/environments/{e}/experiment-metrics/")
     m = mets[0]["id"] if mets else (await api.post(f"/environments/{e}/experiment-metrics/", {"name": "Purchases", "aggregation": "count", "direction": "up",
                                                                                                  "definition": {"version": 1, "event": "purchase"}})).json()["id"]

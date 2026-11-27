@@ -45,3 +45,4 @@ CREATE TABLE IF NOT EXISTS guard_arm (feature text, environment_id int, armed bo
 CREATE TABLE IF NOT EXISTS guard_action (id bigserial primary key, at timestamptz, source text, feature text, environment_id int, alert text, dry_run bool, result text, before_state jsonb);
 CREATE TABLE IF NOT EXISTS guard_event (id bigserial primary key, at timestamptz, guard text, severity text, feature text, environment_id int, change_id bigint, text text);
 ALTER TABLE flag_change ADD COLUMN IF NOT EXISTS risk jsonb;
+CREATE TABLE IF NOT EXISTS fs_feature_state (environment_id int, feature_id int, enabled bool, value text, segment_overrides int, synced_at timestamptz, primary key (environment_id, feature_id));
