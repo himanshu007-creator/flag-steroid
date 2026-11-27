@@ -1,4 +1,7 @@
-"""AI is read-only and always has a twin: no key → twin only; key → narration grounded on the same data; ask routes to a read tool."""
+"""AI is read-only and always has a twin: no key \u2192 twin only; key \u2192 narration grounded on the same data.
+
+Since v0.4 the assistant does not keep its own tool list: it calls the MCP registry, so these tests pin the
+shared contract and would catch the UI and an external agent drifting apart."""
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -41,7 +44,7 @@ async def test_ask_without_key_is_search_and_with_key_routes_to_tool(app, monkey
 
     async def fake_complete(cfg, user, system=provider.SYSTEM, max_tokens=400):
         calls.append(system[:40])
-        if "Pick ONE read-only tool" in system:
+        if "Pick ONE tool" in system:
             return '{"tool": "list_experiments", "args": {}}', {}
         assert "Checkout button test" in user  # the answer prompt carries the tool result
         return "One experiment, running, not yet checked.", {"input": 10, "output": 5, "model": "fake"}
@@ -54,7 +57,20 @@ async def test_ask_without_key_is_search_and_with_key_routes_to_tool(app, monkey
         assert r["mode"] == "ai" and r["tool"] == "list_experiments" and "running" in r["answer"] and len(calls) == 2
 
 
-async def test_run_tool_unknown_and_doctorless(app):
-    assert "error" in await routes.run_tool("nope", {}, 1)
-    d = await routes.run_tool("identity", {"identifier": "ghost"}, 1)
+async def test_run_tool_unknown_names_the_alternatives(app):
+    out = await routes.run_tool("nope", {}, 1)
+    assert "error" in out and "identity_state" in out["available"]
+
+
+async def test_run_tool_delegates_to_mcp_and_survives_a_missing_identity(app):
+    d = await routes.run_tool("identity_state", {"identifier": "ghost"}, 1)
     assert d["state"] is None and d["changes"] == []
+    assert d["environment"] == 1  # the env is injected from the page, not the question
+
+
+async def test_the_assistant_and_mcp_share_one_registry(app):
+    from flag_steroid.mcp_server import server
+
+    catalog = await routes.tool_catalog()
+    assert {t.name for t in await server.list_tools()} == set(catalog)
+    assert "propose_flag_change" in catalog
