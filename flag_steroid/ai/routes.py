@@ -10,40 +10,44 @@ import httpx
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from .. import db, doctor
+from .. import db
 from ..checks import runner
-from ..insights import value_change, why
+from ..insights import why
 from .provider import AIConfig, complete
 
 router = APIRouter(prefix="/ai")
 
-READ_TOOLS = {
-    "list_experiments": "list experiments with status and last check result",
-    "check_experiment": "run the 8 checks on one experiment; args: {experiment: id or name}",
-    "identity": "what an identity currently gets and its value-change timeline; args: {identifier}",
-    "why": "why one identity gets one flag's value; args: {identifier, feature}",
-    "doctor": "self-hosting health: webhooks, task processor, events",
-}
+async def tool_catalog() -> dict[str, str]:
+    """One registry for both audiences: the in-app assistant and any MCP client see the same tools."""
+    from ..mcp_server import server
+
+    return {t.name: (t.description or "").split("\n")[0] for t in await server.list_tools()}
 
 
 async def run_tool(name: str, args: dict, env: int) -> dict:
-    if name == "list_experiments":
-        return {"experiments": await db.fetch_all("select x.id, x.name, x.status, f.name as feature, (select status from check_run c where c.experiment_id = x.id order by ran_at desc limit 1) as last_check "
-                                                  "from fs_experiment x join fs_feature f on f.id = x.feature_id order by x.id")}
-    if name == "check_experiment":
-        r = await runner.run(args.get("experiment") or 1, persist=False)
-        return {k: v for k, v in r.items() if k != "ran_at"}
-    if name == "identity":
-        ident = args.get("identifier", "")
-        st = await db.fetch_one("select received_at, traits, segments, flags from identity_event where environment_id = :e and identity = :i order by received_at desc limit 1", e=env, i=ident)
-        if st:
-            st["reasons"] = [{"feature": f["feature"], "value": f.get("value"), **why.ladder(f, st["segments"])} for f in st["flags"]]
-        return {"identity": ident, "state": st, "changes": await value_change.timeline(env, ident)}
-    if name == "why":
-        return await why.card(env, args.get("identifier", ""), args.get("feature", "")) or {"error": "no evaluation seen for that identity/flag"}
-    if name == "doctor":
-        return {"rows": [r.__dict__ if hasattr(r, "__dict__") else {"name": r.name, "status": r.status, "detail": r.detail, "fix": r.fix} for r in await doctor.run()]}
-    return {"error": f"unknown tool {name}"}
+    """Call an MCP tool and return its structured result, so the UI and external agents cannot drift apart."""
+    import json as _json
+
+    from ..mcp_server import server
+
+    args = dict(args or {})
+    names = {t.name for t in await server.list_tools()}
+    if name not in names:
+        return {"error": f"unknown tool {name}", "available": sorted(names)}
+    schema = next((t.input_schema or {} for t in await server.list_tools() if t.name == name), {})
+    if "env" in (schema.get("properties") or {}) and not args.get("env"):
+        args["env"] = env
+    res = await server.call_tool(name, args)
+    if getattr(res, "structured_content", None):
+        return res.structured_content
+    for block in getattr(res, "content", []) or []:
+        text = getattr(block, "text", None)
+        if text:
+            try:
+                return _json.loads(text)
+            except ValueError:
+                return {"result": text}
+    return {"result": "no content"}
 
 
 def _twin_html(twin: str, ai: str | None, usage: dict | None, err: str | None, has_key: bool) -> str:
@@ -100,9 +104,14 @@ def fuzzy(q: str, items: list[tuple[str, str, str]]) -> list[dict]:
 
 
 async def palette_items(env: int) -> list[tuple[str, str, str]]:
-    items = [("Debugger", "page", f"/?env={env}"), ("Experiments", "page", "/experiments"), ("Doctor", "page", "/doctor"), ("Guardrail", "page", "/guard"), ("Settings", "page", "/settings")]
+    from ..views.pages import NAV
+
+    # the nav is the source of truth, so a new page is searchable the moment it is added
+    items = [(label, "page", href + (f"?env={env}" if key not in ("doctor", "settings", "drift", "experiments") else ""))
+             for _group, key, label, href, _ic, _tip in NAV]
     items += [(f"experiment {r['name']}", "experiment", f"/experiments/{r['id']}") for r in await db.fetch_all("select id, name from fs_experiment")]
-    items += [(f"flag {r['name']}", "flag", f"/?env={env}&q=") for r in await db.fetch_all("select name from fs_feature")]
+    items += [(f"flag {r['name']}", "flag", f"/flags/{r['name']}?env={env}") for r in await db.fetch_all("select name from fs_feature")]
+    items += [(f"segment {r['name']}", "segment", f"/segments?env={env}") for r in await db.fetch_all("select name from fs_segment")]
     items += [(f"identity {r['identity']}", "identity", f"/identity/{r['identity']}?env={env}") for r in await db.fetch_all(
         "select distinct identity from identity_event where environment_id = :e order by identity limit 300", e=env)]
     return items
@@ -116,16 +125,23 @@ async def ask(request: Request) -> JSONResponse:
     cfg = AIConfig.from_headers(request.headers)
     if not cfg or not q:
         return JSONResponse({"mode": "search", "matches": matches})
-    chooser = ("Pick ONE read-only tool for the question and extract its arguments. Reply with JSON only: {\"tool\": name, \"args\": {...}}. Tools: " + json.dumps(READ_TOOLS))
+    catalog = await tool_catalog()
+    page = (body.get("page") or "").strip()
+    where = f"\nThe user is on the {page} page of flag-steroid." if page else ""
+    chooser = ("Pick ONE tool for the question and extract its arguments. Reply with JSON only: "
+               '{"tool": name, "args": {...}}. Tools: ' + json.dumps(catalog))
     try:
-        choice, _ = await complete(cfg, f"Question: {q}", system=chooser, max_tokens=120)
+        choice, _ = await complete(cfg, f"Question: {q}{where}", system=chooser, max_tokens=160)
         m = re.search(r"\{.*\}", choice, re.S)
         pick = json.loads(m.group(0)) if m else {"tool": "list_experiments", "args": {}}
         tool, args = pick.get("tool", "list_experiments"), pick.get("args") or {}
-        if tool not in READ_TOOLS:
-            tool, args = "list_experiments", {}
+        if tool not in catalog:
+            tool, args = "list_flags", {}
         data = await run_tool(tool, args, env)
-        answer, usage = await complete(cfg, f"Question: {q}\nAnswer from this tool result only ({tool}).\n\nDATA:\n{json.dumps(data, default=str)[:12000]}")
+        system = ("You are flag-steroid, a sidecar that records every Flagsmith evaluation with its reason. "
+                  "Answer only from the tool result. Be specific: name flags, identities, segments and numbers. "
+                  "Two or three sentences. If the data does not answer the question, say so and name the tool that would.")
+        answer, usage = await complete(cfg, f"Question: {q}{where}\nTool used: {tool}\n\nDATA:\n{json.dumps(data, default=str)[:12000]}", system=system)
         return JSONResponse({"mode": "ai", "tool": tool, "args": args, "answer": answer, "usage": usage, "matches": matches[:3]})
     except httpx.HTTPError as e:
         return JSONResponse({"mode": "search", "matches": matches, "error": f"AI call failed: {type(e).__name__}"})

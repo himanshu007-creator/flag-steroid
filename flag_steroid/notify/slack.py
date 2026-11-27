@@ -82,6 +82,27 @@ async def record_transitions(report: dict) -> list[dict]:
     return fired
 
 
+def card(emoji: str, title: str, fields: list[tuple[str, str]] | None = None,
+         body: str = "", context: str = "", actions: list[tuple[str, str]] | None = None) -> dict:
+    """One shape for every notice we post, so a channel reads consistently.
+
+    `text` is the notification preview and the fallback for clients that cannot render blocks.
+    """
+    fields = fields or []
+    plain = f"{title}" + (" — " + body if body else "")
+    if fields:
+        plain += " · " + " · ".join(f"{k}: {v}" for k, v in fields)
+    blocks: list[dict] = [{"type": "section", "text": {"type": "mrkdwn", "text": f"{emoji} *{title}*" + (f"\n{body}" if body else "")}}]
+    if fields:
+        blocks.append({"type": "section", "fields": [{"type": "mrkdwn", "text": f"*{k}*\n{v}"} for k, v in fields[:10]]})
+    if context:
+        blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": context}]})
+    if actions:
+        blocks.append({"type": "actions", "elements": [
+            {"type": "button", "text": {"type": "plain_text", "text": label}, "url": url} for label, url in actions]})
+    return {"text": plain, "blocks": blocks}
+
+
 def transition_message(t: dict) -> dict:
     x, c = t["experiment"], t["check"]
     url = f"{settings().steroid_public_url.rstrip('/')}/experiments/{x['id']}"
@@ -134,7 +155,7 @@ def diff_message(change: dict, flagsmith_ui: str, project_id: int | None) -> dic
     blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": f":flags: *{feature.get('name')}* · {env.get('name')} · {scope}\n{_val(prev)} → {_val(new)}\nby {change.get('changed_by')} at {change.get('changed_at')}"}},
               *([{"type": "context", "elements": [{"type": "mrkdwn", "text": f"{':red_circle:' if risk['band']=='high' else ':large_yellow_circle:' if risk['band']=='medium' else ':large_green_circle:'} *risk {risk['score']}/100* · {risk['why']}"}]}] if risk else []),
               {"type": "actions", "elements": [{"type": "button", "text": {"type": "plain_text", "text": "Open flag in Flagsmith"}, "url": link},
-                                               {"type": "button", "text": {"type": "plain_text", "text": "Who flipped? (flag-steroid)"}, "url": f"{settings().steroid_public_url.rstrip('/')}/?env={change.get('environment_id')}"}]}]
+                                               {"type": "button", "text": {"type": "plain_text", "text": "Who flipped? (flag-steroid)"}, "url": f"{settings().steroid_public_url.rstrip('/')}/flags/{feature.get('name')}?env={change.get('environment_id')}"}]}]
     return {"text": text, "blocks": blocks}
 
 

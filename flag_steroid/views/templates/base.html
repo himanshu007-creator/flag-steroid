@@ -1,9 +1,16 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{% block title %}flag-steroid{% endblock %}</title>
 <script>(function(){try{var q=new URLSearchParams(location.search).get('theme');var t=q||localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t;var s=localStorage.getItem('side');if(s)document.documentElement.dataset.side=s;var nav=(performance.getEntriesByType('navigation')[0]||{}).type;if(new URLSearchParams(location.search).get('intro')!=='0'&&!matchMedia('(prefers-reduced-motion: reduce)').matches&&(nav==='reload'||!sessionStorage.getItem('intro')))document.documentElement.dataset.intro='1'}catch(e){}})()</script>
+<link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/static/favicon.ico" sizes="32x32">
+<link rel="apple-touch-icon" href="/static/icon-180.png">
+<link rel="manifest" href="/static/site.webmanifest">
+<meta name="theme-color" content="#0E1117" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FAF8F4" media="(prefers-color-scheme: light)">
+<meta name="description" content="Every Flagsmith evaluation, with the reason. An open-source sidecar for self-hosted Flagsmith.">
 <link rel="stylesheet" href="/static/app.css">
 <noscript><style>.reveal{opacity:1;transform:none}.lottie .fallback{display:grid}</style></noscript>
-<script src="/static/htmx.min.js"></script><script src="/static/sse.js"></script>{% block head %}{% endblock %}</head><body>
+<script src="/static/htmx.min.js"></script><script src="/static/sse.js"></script>{% block head %}{% endblock %}</head><body data-page="{{ page }}">
 {% set cur = (NAV|selectattr(1, 'equalto', page)|list)|first %}
 <div class="intro" id="intro" aria-hidden="true"><div class="lottie" id="intro-l"></div></div>
 <div class="shell">
@@ -28,7 +35,7 @@
 </div></div>
 <div class="drawer-scrim" onclick="closeDetail()"></div>
 <aside class="drawer" id="drawer" aria-live="polite"></aside>
-<dialog id="k"><input id="kq" placeholder="go to… or ask: which experiment is failing and why?" autocomplete="off"><div id="kr" class="small muted">search flags, identities, experiments · <kbd>Enter</kbd> asks (needs an AI key in Settings, else fuzzy search)</div></dialog>
+<dialog id="k"><input id="kq" placeholder="go to a page, or ask: why did ana lose dark_mode?" autocomplete="off"><div id="kr" class="small muted">search flags, identities, experiments · <kbd>Enter</kbd> asks (needs an AI key in Settings, else fuzzy search)</div></dialog>
 <script>const ENV=new URLSearchParams(location.search).get('env')||'{{ env|default(1) }}';</script>
 <script src="/static/ui.js"></script>
 {% block scripts %}{% endblock %}

@@ -49,10 +49,10 @@
   document.addEventListener('keydown', e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); K.open ? K.close() : openK(); } if (e.key === 'Escape') { if (H.dataset.drawerOpen) closeDetail(); else if (H.dataset.drawer) closeDrawer(); } });
   const env = () => (typeof ENV !== 'undefined' ? ENV : '1');
   function items(d) { return (d.matches || []).map(m => '<a class="kitem" href="' + m.href + '"><span class="muted">' + m.kind + '</span> ' + m.label + '</a>').join(''); }
-  async function ask(q) { const r = await fetch('/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json', ...aiHeaders() }, body: JSON.stringify({ q, env: env() }) }); const d = await r.json(); let h = '';
+  async function ask(q) { const r = await fetch('/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json', ...aiHeaders() }, body: JSON.stringify({ q, env: env(), page: (document.body.dataset.page || '') }) }); const d = await r.json(); let h = '';
     if (d.mode === 'ai') { h += '<div class="ai"><b>AI</b> ' + d.answer.replace(/</g, '&lt;') + '<div class="muted small">read-only tool ' + d.tool + ' ' + JSON.stringify(d.args) + ' · ' + d.usage.model + ' · ' + d.usage.input + ' in / ' + d.usage.output + ' out</div></div>'; }
     if (d.error) h += '<div class="muted small">' + d.error + '</div>'; KR.innerHTML = (h + items(d)) || '<span class="muted">no matches</span>'; }
-  let t; KQ && KQ.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => fetch('/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: KQ.value, env: env() }) }).then(r => r.json()).then(d => { KR.innerHTML = items(d) || '<span class="muted">no matches — press Enter to ask</span>'; }), 150); });
+  let t; KQ && KQ.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => fetch('/ai/ask', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ q: KQ.value, env: env(), page: (document.body.dataset.page || '') }) }).then(r => r.json()).then(d => { KR.innerHTML = items(d) || '<span class="muted">no matches — press Enter to ask</span>'; }), 150); });
   KQ && KQ.addEventListener('keydown', e => { if (e.key === 'Enter') { KR.innerHTML = '<span class="muted">asking…</span>'; ask(KQ.value); } });
   // boot
   // intro splash: plays /static/lottie/intro.json once on first load or hard refresh (decided in <head> so there is no flash). Navy outline layers are recoloured to the theme before load.

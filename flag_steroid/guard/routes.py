@@ -80,7 +80,15 @@ async def act(hit: dict, force_dry: bool = False) -> dict:
             await api.aclose()
         await db.execute("insert into guard_action (at, source, feature, environment_id, alert, dry_run, result, before_state) values (now(), :s, :f, :e, :a, :d, :r, cast(:b as jsonb))",
                          s=hit["source"], f=a["feature"], e=a["environment_id"], a=hit["alert"], d=dry, r=result, b=json.dumps(before))
-        await slack.post({"text": f":rotating_light: guardrail · {hit['alert']} → `{a['feature']}` in {a['name']}: {result}" + (f" (was {before})" if before else "")})
+        await slack.post(slack.card(
+            ":rotating_light:" if not dry else ":large_yellow_circle:",
+            f"Guardrail {'would disable' if dry else 'disabled'} {a['feature']}",
+            fields=[("environment", a["name"]), ("result", result), ("source", hit["source"]),
+                    ("was", f"`{before.get('feature_state_value')}` {'on' if before.get('enabled') else 'off'}" if before else "unknown")],
+            body=hit["alert"],
+            context="dry run — nothing changed in Flagsmith" if dry else "re-enable is manual, in Flagsmith",
+            actions=[("Open flag in flag-steroid", f"{settings().steroid_public_url.rstrip('/')}/flags/{a['feature']}?env={a['environment_id']}"),
+                     ("Guardrail log", f"{settings().steroid_public_url.rstrip('/')}/guard")]))
         results.append({"feature": a["feature"], "environment": a["name"], "dry_run": dry, "result": result, "before": before})
     if not envs:
         await db.execute("insert into guard_action (at, source, feature, environment_id, alert, dry_run, result) values (now(), :s, :f, null, :a, true, 'ignored: flag not armed')",

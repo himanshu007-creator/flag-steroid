@@ -147,6 +147,14 @@ async def settings_slack(url: str = Form(""), action: str = Form("save")):
     return RedirectResponse(f"/settings?slack={'saved' if ok else 'savedquiet'}", status_code=303)
 
 
+@router.get("/favicon.ico", include_in_schema=False)
+async def favicon():
+    from fastapi.responses import FileResponse
+
+    return FileResponse(Path(__file__).with_name("static") / "favicon.ico", media_type="image/x-icon",
+                        headers={"cache-control": "public, max-age=86400"})
+
+
 @router.get("/setup", response_class=HTMLResponse)
 async def setup_page(request: Request) -> HTMLResponse:
     """First-run page for someone who has only set environment variables on a container."""
@@ -492,7 +500,13 @@ async def revert(change_id: int):
             if prev.get("feature_state_value") is not None:
                 body["feature_state_value"] = prev["feature_state_value"]
             r = await api.c.patch(f"/environments/{c['api_key']}/featurestates/{fs['id']}/", json=body)
-            await slack.post({"text": f":rewind: reverted *{c['feature']}* in {c['env']} to `{prev.get('feature_state_value')}` ({'on' if prev.get('enabled') else 'off'}) from flag-steroid ({r.status_code})"})
+            from ..config import settings as _cfg
+
+            await slack.post(slack.card(
+                ":rewind:", f"Reverted {c['feature']} in {c['env']}",
+                fields=[("restored to", f"`{prev.get('feature_state_value')}` {'on' if prev.get('enabled') else 'off'}"),
+                        ("Flagsmith", str(r.status_code)), ("via", "flag-steroid")],
+                actions=[("Open flag", f"{_cfg().steroid_public_url.rstrip('/')}/flags/{c['feature']}?env={c['environment_id']}")]))
     finally:
         await api.aclose()
     return RedirectResponse("/changes", status_code=303)
@@ -532,8 +546,12 @@ async def flag_set(feature: str, env: int = Form(...), enabled: str = Form("off"
         r = await api.c.patch(f"/environments/{e['api_key']}/featurestates/{fs['id']}/", json=body)
         ok = r.status_code < 300
         if ok:
-            await slack.post({"text": f":joystick: *{feature}* in {e['name']} set to `{body.get('feature_state_value', before['value'])}` "
-                                      f"({'on' if want_on else 'off'}) from flag-steroid — was `{before['value']}` ({'on' if before['enabled'] else 'off'})"})
+            await slack.post(slack.card(
+                ":joystick:", f"{feature} changed in {e['name']}",
+                fields=[("before", f"`{before['value']}` {'on' if before['enabled'] else 'off'}"),
+                        ("after", f"`{body.get('feature_state_value', before['value'])}` {'on' if want_on else 'off'}"),
+                        ("scope", "environment default"), ("via", "flag-steroid")],
+                actions=[("Open flag", f"{s.steroid_public_url.rstrip('/')}/flags/{feature}?env={env}")]))
     finally:
         await api.aclose()
     return RedirectResponse(f"{back}&{'saved=1' if ok else 'err=' + str(r.status_code)}", status_code=303)
@@ -579,7 +597,13 @@ async def archive(feature_id: int):
         api = Flagsmith()
         try:
             r = await api.c.patch(f"/projects/{f['project_id']}/features/{f['id']}/", json={"is_archived": True})
-            await slack.post({"text": f":wastebasket: archived *{f['name']}* in Flagsmith from the flag-steroid debt board ({r.status_code})"})
+            from ..config import settings as _cfg
+
+            await slack.post(slack.card(
+                ":wastebasket:", f"Archived {f['name']}",
+                fields=[("Flagsmith", str(r.status_code)), ("via", "flag-steroid debt board")],
+                body="It served one value for the whole evidence window, with no config change and no experiment.",
+                actions=[("Debt board", f"{_cfg().steroid_public_url.rstrip('/')}/debt")]))
         finally:
             await api.aclose()
     return RedirectResponse("/debt", status_code=303)
